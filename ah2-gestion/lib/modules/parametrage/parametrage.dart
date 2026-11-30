@@ -186,6 +186,15 @@ class Parametrage {
             "INSERT OR IGNORE INTO produits(code, designation, stock, forme, unite, prix_vente, stock_minimum, remede) VALUES (?,?,'PHT','liquide','litre',?,10,1)",
             r);
       }
+      // Deux kiosques de restauration (renommables, d'autres peuvent être ajoutés).
+      if (base.valeur("SELECT 1 FROM entites WHERE code='CS'") != null) {
+        for (final (code, nom) in const [('KIOSQ1', 'Kiosque 1'), ('KIOSQ2', 'Kiosque 2')]) {
+          base.exec("INSERT OR IGNORE INTO activites(code, libelle, entite, service, type_releve) VALUES (?,?,'CS',0,'actes')", [code, nom]);
+          base.exec(
+              "INSERT OR IGNORE INTO tresoreries(id, entite, type, libelle, compte, journal, centrale) VALUES (?,'CS','caisse',?,'5712','CA1',0)",
+              ['CS-$code', 'Caisse $nom']);
+        }
+      }
       // Produits vendus comme le miel (bouteille d'un litre) : prix à fixer par le comptable.
       base.exec(
           "INSERT OR IGNORE INTO produits(code, designation, stock, forme, unite, prix_vente, stock_minimum) VALUES ('MIEL','Miel (bouteille d’un litre)','PHT','liquide','bouteille',0,5)");

@@ -3,12 +3,67 @@ library;
 
 import 'dart:convert';
 
+import '../modules/kiosques/kiosques.dart';
 import '../modules/tresorerie/tresorerie.dart';
 import '../noyau/base.dart';
 import '../noyau/outils.dart';
 import 'modele.dart';
 
 class EtatsVentes {
+  /// Situation des kiosques : argent remis, achats, versements, résultat,
+  /// argent restant au kiosque ; puis le détail de chaque kiosque.
+  static Rapport kiosques(Base b, Periode p) {
+    final ks = Kiosques.liste(b);
+    final sections = <Section>[
+      Section(titre: 'Synthèse', colonnes: const [
+        Colonne('Kiosque', poids: 2),
+        Colonne('Argent remis', type: TypeColonne.montant),
+        Colonne('Achats', type: TypeColonne.montant),
+        Colonne('Versements', type: TypeColonne.montant),
+        Colonne('Résultat', type: TypeColonne.montant),
+        Colonne('Reste au kiosque', type: TypeColonne.montant),
+      ], lignes: [
+        for (final k in ks)
+          () {
+            final x = Kiosques.situation(b, k['code'] as String, p.du, p.au);
+            return [k['libelle'], x['remis'], x['achats'], x['verse'], x['resultat'], x['en_main']];
+          }()
+      ]),
+    ];
+    for (final k in ks) {
+      final code = k['code'] as String;
+      final lignes = <List<Object?>>[
+        for (final m in b.lignes(
+            "SELECT date, piece, libelle, montant FROM mouvements_tresorerie WHERE tresorerie=? AND date BETWEEN ? AND ? AND montant>0 ORDER BY date, id",
+            ['CS-$code', p.du, p.au]))
+          [m['date'], m['piece'] ?? '', 'Argent remis', m['montant'], null, null],
+        for (final d in b.lignes(
+            "SELECT date, piece, motif, beneficiaire, montant FROM depenses WHERE activite=? AND date BETWEEN ? AND ? AND annule=0 AND statut='payee' ORDER BY date",
+            [code, p.du, p.au]))
+          [d['date'], d['piece'], 'Achat : ${d['motif']} (${d['beneficiaire']})', null, d['montant'], null],
+        for (final o in b.lignes(
+            "SELECT date_op, piece, donnees FROM operations WHERE type='kiosque_versement' AND json_extract(donnees,'\$.kiosque')=? "
+            'AND date_op BETWEEN ? AND ? AND uuid NOT IN (SELECT uuid_annule FROM annulations) ORDER BY date_op',
+            [code, p.du, p.au]))
+          () {
+            final d = jsonDecode(o['donnees'] as String) as Map;
+            return [o['date_op'], o['piece'], 'Versement${(d['periode'] as String?)?.isNotEmpty == true ? ' (${d['periode']})' : ''}', null, null, d['montant']];
+          }(),
+      ]..sort((a, c) => '${a[0]}${a[1]}'.compareTo('${c[0]}${c[1]}'));
+      sections.add(Section(titre: k['libelle'] as String, colonnes: const [
+        Colonne('Date', poids: 1),
+        Colonne('Pièce', poids: 1.8),
+        Colonne('Libellé', poids: 3),
+        Colonne('Argent remis', type: TypeColonne.montant),
+        Colonne('Achats', type: TypeColonne.montant),
+        Colonne('Versements', type: TypeColonne.montant),
+      ], lignes: [
+        for (final l in lignes) [dateFr(depuisIso(l[0] as String)), ...l.sublist(1)]
+      ]));
+    }
+    return Rapport(titre: 'Situation des kiosques', periode: p.libelle, paysage: true, sections: sections);
+  }
+
   /// Toutes les ventes de la période : produits (miel, remèdes,
   /// médicaments) et services (massages, consultations…), avec un
   /// récapitulatif par article et par moyen de paiement.

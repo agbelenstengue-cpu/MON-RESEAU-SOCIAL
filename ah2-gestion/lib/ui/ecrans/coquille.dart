@@ -20,6 +20,7 @@ import 'depenses_ecran.dart';
 import 'dons.dart';
 import 'encaissement.dart';
 import 'hospitalisation_ecran.dart';
+import 'kiosques_ecran.dart';
 import 'laboratoire.dart';
 import 'mes_documents.dart';
 import 'paie_immo_ecran.dart';
@@ -42,6 +43,7 @@ class Destination {
         'laboratoire': 'Labo',
         'ventes': 'Ventes',
         'accords': 'OK',
+        'kiosques': 'Kiosques',
         'depenses': 'Dépenses',
         'patients': 'Patients',
         'desintox': 'Désintox',
@@ -68,6 +70,7 @@ final destinations = <Destination>[
   Destination('depenses', 'Dépenses et achats', Icons.receipt_long_outlined, (e) => _peut(e, 'depenses'), () => const EcranDepenses()),
   Destination('encaissement', 'Encaissement (consultations…)', Icons.point_of_sale_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranEncaissement()),
   Destination('accords', 'OK accordés', Icons.verified_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranAccords()),
+  Destination('kiosques', 'Kiosques de restauration', Icons.restaurant_outlined, (e) => _peut(e, 'caisse'), () => const EcranKiosques()),
   Destination('patients', 'Patients', Icons.people_alt_outlined, (e) => _peut(e, 'patients'), () => const EcranPatients()),
   Destination('desintox', 'Désintoxication', Icons.healing_outlined, (e) => _peut(e, 'desintox'), () => const EcranDesintox()),
   Destination('hospitalisation', 'Hospitalisation', Icons.bed_outlined, (e) => _peut(e, 'hospitalisation'), () => const EcranHospitalisation()),

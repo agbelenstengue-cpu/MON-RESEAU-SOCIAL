@@ -368,6 +368,72 @@ class EtatsGestion {
       );
 
   /// État des patients en désintoxication (en cours, ou sortis avec solde dû).
+  /// Liste générale des personnes internées en désintoxication : tous les
+  /// dossiers présents pendant la période, une colonne par détail du séjour.
+  static Rapport desintoxListeGenerale(Base b, Periode p, {String? statut}) {
+    final dossiers = b.lignes(
+        'SELECT d.*, pt.nom, pt.prenoms, pt.contact, pr.libelle AS programme_lib FROM desintox_dossiers d '
+        'JOIN patients pt ON pt.id=d.patient LEFT JOIN programmes_desintox pr ON pr.code=d.programme '
+        'WHERE d.date_entree <= ? AND (d.date_sortie IS NULL OR d.date_sortie >= ?) ORDER BY d.date_entree, d.numero',
+        [p.au, p.du]);
+    final lignes = <List<Object?>>[];
+    var n = 0;
+    for (final d in dossiers) {
+      final sit = Desintox.situation(b, d['id'] as String);
+      if (statut != null && sit.statut != statut) continue;
+      final resp = (jsonDecode(d['responsables'] as String) as List).cast<Map>();
+      final fin = (d['date_sortie'] as String?) ?? (dateIso(b.maintenant).compareTo(p.au) < 0 ? dateIso(b.maintenant) : p.au);
+      final prevue = ajouterJours(d['date_entree'] as String, d['duree_prevue'] as int);
+      lignes.add([
+        ++n,
+        d['numero'],
+        '${d['nom']} ${d['prenoms']}'.trim(),
+        d['programme_lib'] ?? d['programme'],
+        dateFr(depuisIso(d['date_entree'] as String)),
+        dateFr(depuisIso(prevue)),
+        d['date_sortie'] == null ? 'présent' : dateFr(depuisIso(d['date_sortie'] as String)),
+        joursEntre(d['date_entree'] as String, fin),
+        d['date_sortie'] == null ? '' : (Desintox.libellesMotifs[d['motif_sortie']] ?? d['motif_sortie'] ?? ''),
+        resp.isEmpty ? '' : '${resp.first['nom']} (${resp.first['telephone']})',
+        d['montant_total'],
+        (d['medicaments_compris'] as int?) ?? 0,
+        (d['medicaments_factures'] as int?) ?? 0,
+        sit.verse,
+        sit.reste,
+      ]);
+    }
+    final presents = lignes.where((l) => l[6] == 'présent').length;
+    return Rapport(
+      titre: 'Liste générale des internés en désintoxication',
+      periode: p.libelle,
+      paysage: true,
+      sections: [
+        Section(colonnes: const [
+          Colonne('N°', type: TypeColonne.nombre, poids: 0.4),
+          Colonne('Dossier', poids: 1.5),
+          Colonne('Nom et prénoms', poids: 2.2),
+          Colonne('Programme', poids: 1.5),
+          Colonne('Entrée', poids: 0.9),
+          Colonne('Sortie prévue', poids: 0.9),
+          Colonne('Sortie', poids: 0.9),
+          Colonne('Jours', poids: 0.5),
+          Colonne('Motif de sortie', poids: 1.2),
+          Colonne('Responsable (tél.)', poids: 1.9),
+          Colonne('Abonnement', type: TypeColonne.montant),
+          Colonne('Produits et remèdes compris', type: TypeColonne.montant),
+          Colonne('Médicaments en plus', type: TypeColonne.montant),
+          Colonne('Versé', type: TypeColonne.montant),
+          Colonne('Reste à payer', type: TypeColonne.montant),
+        ], lignes: lignes),
+      ],
+      synthese: [
+        ('Personnes sur la période', '${lignes.length}'),
+        ('Encore présentes', '$presents'),
+        ('Sorties', '${lignes.length - presents}'),
+      ],
+    );
+  }
+
   static Rapport desintoxEnCours(Base b, String date, {bool avecSoldeDu = true}) {
     final sits = [
       ...Desintox.listeTravail(b).where((s) => s.statut == 'en_cours'),

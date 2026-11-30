@@ -176,7 +176,27 @@ class FichePatient extends StatelessWidget {
     final dossiers = b.lignes('SELECT * FROM desintox_dossiers WHERE patient=? ORDER BY date_entree DESC', [id]);
     final creance = Actes.creance(b, id);
     return Scaffold(
-      appBar: AppBar(title: Text(Patients.libelle(s, p))),
+      appBar: AppBar(title: Text(Patients.libelle(s, p)), actions: [
+        if (s.peut('patients', 'creer'))
+          TextButton.icon(
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Modifier'),
+            onPressed: () => formulaire(context, 'Corriger la fiche du patient', [
+              Champ('nom', 'Nom', initial: p['nom'] as String),
+              Champ('prenoms', 'Prénoms', initial: p['prenoms'] as String),
+              Champ('sexe', 'Sexe', initial: p['sexe'] as String, choix: const [('', 'Non précisé'), ('F', 'Féminin'), ('M', 'Masculin')]),
+              Champ('contact', 'Téléphone', initial: p['contact'] as String),
+              Champ('personne_a_prevenir', 'Personne à prévenir', initial: p['personne_a_prevenir'] as String),
+            ], (c, v) => reussir(c, () {
+              final changements = {
+                for (final e in v.entries)
+                  if (e.value != (p[e.key] ?? '')) e.key: e.key == 'nom' ? e.value.toUpperCase() : e.value
+              };
+              if (changements.isEmpty) throw const RegleMetier('Aucun changement.');
+              Patients.modifier(s, id, changements);
+            }, succes: 'Fiche corrigée (l’ancienne version reste dans l’historique).')),
+          ),
+      ]),
       body: PageContenu(largeurMax: 900, enfants: [
         Carte(
           child: Wrap(spacing: 32, runSpacing: 12, children: [

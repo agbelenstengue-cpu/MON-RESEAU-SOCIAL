@@ -12,6 +12,7 @@ import 'dons/dons.dart';
 import 'facturation/facturation.dart';
 import 'hospitalisation/hospitalisation.dart';
 import 'immobilisations/immobilisations.dart';
+import 'kiosques/kiosques.dart';
 import 'paie/paie.dart';
 import 'patients/patients.dart';
 import 'releves/releves.dart';
@@ -40,4 +41,5 @@ void initialiserModules() {
   Immobilisations.declarer();
   Depenses.declarer();
   Accords.declarer();
+  Kiosques.declarer();
 }

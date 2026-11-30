@@ -12,6 +12,7 @@ import 'package:ah2_gestion/modules/comptabilite/moteur.dart';
 import 'package:ah2_gestion/modules/depenses/accords.dart';
 import 'package:ah2_gestion/modules/depenses/depenses.dart';
 import 'package:ah2_gestion/modules/desintox/desintox.dart';
+import 'package:ah2_gestion/modules/kiosques/kiosques.dart';
 import 'package:ah2_gestion/modules/paie/paie.dart';
 import 'package:ah2_gestion/modules/patients/patients.dart';
 import 'package:ah2_gestion/modules/stocks/stocks.dart';
@@ -21,6 +22,7 @@ import 'package:ah2_gestion/noyau/operations.dart';
 import 'package:ah2_gestion/noyau/outils.dart';
 import 'package:ah2_gestion/noyau/session.dart';
 import 'package:ah2_gestion/rapports/catalogue.dart';
+import 'package:ah2_gestion/rapports/etats_gestion.dart';
 import 'package:ah2_gestion/rapports/etats_suivi_audit.dart';
 import 'package:ah2_gestion/rapports/etats_ventes.dart';
 import 'package:ah2_gestion/rapports/modele.dart';
@@ -271,5 +273,35 @@ void main() {
     final cr = EtatsSuivi.compteRendu(b, '2026-11-30');
     expect(cr.sections.firstWhere((x) => x.titre == 'OK accordés par le responsable').lignes.length, 2);
     expect(EtatsAudit.accords(b, const Periode('2026-11-01', '2026-11-30')).sections.first.lignes.length, 2);
+  });
+
+  test('kiosques : argent remis, achats au marché, versements, résultat ; corrections du patient et de la date d’entrée', () {
+    final env = Environnement(debut: DateTime(2026, 11, 30, 10));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    expect(Kiosques.liste(b).length, 2);
+    Kiosques.renommer(c, 'KIOSQ1', 'Kiosque de l’entrée');
+    Kiosques.remettre(c, kiosque: 'KIOSQ1', montant: 50000, remisPar: 'Comptable', recuPar: 'Mme Ada');
+    Kiosques.acheter(c, kiosque: 'KIOSQ1', montant: 32000, motif: 'Vivres et boisson');
+    Kiosques.verser(c, kiosque: 'KIOSQ1', montant: 45000, periode: 'Ventes du jour', versePar: 'Mme Ada');
+    final x = Kiosques.situation(b, 'KIOSQ1', '2026-11-01', '2026-11-30');
+    expect(x['remis'], 50000);
+    expect(x['achats'], 32000);
+    expect(x['verse'], 45000);
+    expect(x['resultat'], 13000);
+    expect(x['en_main'], 18000);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), -50000 + 45000);
+    expect(EtatsVentes.kiosques(b, const Periode('2026-11-01', '2026-11-30')).sections.length, 3);
+    // Corrections : nom du patient, date d'entrée en désintoxication.
+    final p = Patients.creer(c, nom: 'NGOO').d<String>('id');
+    Patients.modifier(c, p, {'nom': 'NGO'});
+    expect(b.valeur('SELECT nom FROM patients WHERE id=?', [p]), 'NGO');
+    final d = Desintox.inscrire(c, patient: p, programme: 'RES-30', responsables: const [Responsable('A', 'b', '1')]).d<String>('id');
+    Desintox.corrigerDateEntree(c, d, '2026-11-20', 'Erreur de saisie');
+    expect(b.valeur('SELECT date_entree FROM desintox_dossiers WHERE id=?', [d]), '2026-11-20');
+    final liste = EtatsGestion.desintoxListeGenerale(b, const Periode('2026-11-01', '2026-11-30'));
+    expect(liste.sections.first.lignes.single[2], 'NGO');
+    expect(liste.sections.first.lignes.single[7], 10);
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }

@@ -338,7 +338,28 @@ class Desintox {
     };
   }
 
+  /// Correction d'une erreur de saisie sur le dossier : date d'entrée
+  /// (motif obligatoire, tracé dans l'audit).
+  static Operation corrigerDateEntree(Session s, String dossierId, String dateEntree, String motif) {
+    final base = s.base;
+    return base.transaction(() {
+      final d = dossier(base, dossierId);
+      if (motif.trim().length < 3) throw const RegleMetier('Le motif est obligatoire.');
+      if (dateEntree.compareTo(dateIso(base.maintenantReel)) > 0) throw const RegleMetier('La date d’entrée ne peut pas être dans le futur.');
+      final sortie = d['date_sortie'] as String?;
+      if (sortie != null && dateEntree.compareTo(sortie) > 0) throw const RegleMetier('La date d’entrée est après la date de sortie.');
+      if (dateEntree == d['date_entree']) throw const RegleMetier('La date est inchangée.');
+      return Operations.enregistrer(s, type: 'desintox_correction', entite: 'CS', donnees: {
+        'dossier': dossierId,
+        'ancienne_date': d['date_entree'],
+        'date_entree': dateEntree,
+        'motif': motif.trim(),
+      });
+    });
+  }
+
   static void declarer() {
+    Operations.declarer(_Correction());
     Operations.declarer(_Inscription());
     Operations.declarer(_Versement());
     Operations.declarer(_Montant());
@@ -467,4 +488,24 @@ class _Constatation extends TypeOperation {
           total: m['montant'] as int, activite: 'DESINTOX', libelle: 'Produit acquis ${m['numero']} au ${dateFr(depuisIso(op.d('jusquau')))}');
     }
   }
+}
+
+
+class _Correction extends TypeOperation {
+  @override
+  String get type => 'desintox_correction';
+  @override
+  String get module => 'desintox';
+  @override
+  String get action => 'valider';
+  @override
+  String get libelle => 'Correction du dossier de désintoxication';
+  @override
+  bool get horsJournee => true;
+  @override
+  void appliquer(Base base, Operation op) =>
+      base.exec('UPDATE desintox_dossiers SET date_entree=? WHERE id=?', [op.d('date_entree'), op.d('dossier')]);
+  @override
+  void annuler(Base base, Operation cible, Operation annulation) =>
+      base.exec('UPDATE desintox_dossiers SET date_entree=? WHERE id=?', [cible.d('ancienne_date'), cible.d('dossier')]);
 }

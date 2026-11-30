@@ -68,6 +68,9 @@ const _communs = [
 /// Centre de santé, SYSCOHADA révisé.
 const comptesCS = [
   ..._communs,
+  CompteDefaut('5712', 'Caisses des kiosques de restauration'),
+  CompteDefaut('6013', 'Achats de vivres et boissons (kiosques)'),
+  CompteDefaut('7071', 'Ventes des kiosques de restauration'),
   CompteDefaut('4111', 'Clients patients'),
   CompteDefaut('4112', 'Clients organismes de prise en charge'),
   CompteDefaut('4191', 'Clients, avances et cautions reçues'),
@@ -235,6 +238,8 @@ const _schemasGestion = [
 
 const schemasCS = [
   ..._schemasGestion,
+  ['kiosque_versement', 1, 'D', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Versement des ventes du kiosque'],
+  ['kiosque_versement', 2, 'C', '7071', 'total', 'unique', '{journal_tresorerie}', 'Versement des ventes du kiosque'],
   ['caution_hospitalisation', 1, 'D', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Caution d’hospitalisation'],
   ['caution_hospitalisation', 2, 'C', '4191', 'total', 'unique', '{journal_tresorerie}', 'Caution d’hospitalisation'],
   ['imputation_caution', 1, 'D', '4191', 'total', 'unique', 'OD', 'Caution déduite de la facture'],

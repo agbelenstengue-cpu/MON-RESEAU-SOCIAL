@@ -13,7 +13,9 @@ import '../../modules/patients/patients.dart';
 import '../../modules/tresorerie/tresorerie.dart';
 import '../../noyau/outils.dart';
 import '../../pdf/documents.dart';
+import '../../rapports/etats_gestion.dart';
 import '../../rapports/etats_suivi_audit.dart';
+import '../../rapports/modele.dart';
 import '../etat_app.dart';
 import '../theme.dart';
 import '../widgets/commun.dart';
@@ -66,6 +68,11 @@ class _EcranDesintoxState extends State<EcranDesintox> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(
+              onPressed: () => _listeGenerale(context),
+              icon: const Icon(Icons.table_rows_outlined),
+              label: const Text('Liste générale des internés'),
+            ),
             if (s.peut('stocks', 'creer') && Stocks.remedes(b).isNotEmpty)
               OutlinedButton.icon(
                   onPressed: () => servirRemedes(context), icon: const Icon(Icons.local_drink_outlined), label: const Text('Servir les remèdes du jour')),
@@ -78,6 +85,27 @@ class _EcranDesintoxState extends State<EcranDesintox> {
         Expanded(child: TabBarView(children: [liste('en_cours'), liste('solde_du'), liste('archives')])),
       ]),
     );
+  }
+
+  /// Liste générale : présents aujourd'hui, ce mois, cette année ou depuis le début.
+  Future<void> _listeGenerale(BuildContext context) async {
+    final b = Etat.lire(context).base!;
+    final j = dateIso(b.maintenant);
+    final choix = await showDialog<Periode>(
+      context: context,
+      builder: (c) => SimpleDialog(title: const Text('Liste générale des internés'), children: [
+        for (final (lib, per) in [
+          ('Présents aujourd’hui', Periode.jour(j)),
+          ('Ce mois', Periode.mois(j)),
+          ('Cette année', Periode.annee(j)),
+          ('Depuis le début', Periode('2000-01-01', j)),
+        ])
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, per), child: Padding(padding: const EdgeInsets.all(6), child: Text(lib))),
+      ]),
+    );
+    if (choix == null || !context.mounted) return;
+    final r = EtatsGestion.desintoxListeGenerale(b, choix);
+    await afficherPdf(context, () => Documents.rapport(b, r), r.nomFichier);
   }
 
   Future<void> _inscrire(BuildContext context) async {
@@ -250,7 +278,42 @@ class FicheDesintox extends StatelessWidget {
     final echeances = Desintox.echeancesImpayees(b).where((e) => e['dossier'] == id).toList();
     final enCours = d['date_sortie'] == null;
     return Scaffold(
-      appBar: AppBar(title: Text(Patients.libelle(s, p))),
+      appBar: AppBar(title: Text(Patients.libelle(s, p)), actions: [
+        PopupMenuButton<String>(
+          tooltip: 'Corriger une erreur',
+          icon: const Icon(Icons.edit_outlined),
+          onSelected: (v) async {
+            if (v == 'nom') {
+              formulaire(context, 'Corriger le nom du patient', [
+                Champ('nom', 'Nom', initial: p['nom'] as String),
+                Champ('prenoms', 'Prénoms', initial: p['prenoms'] as String),
+              ], (c, x) => reussir(c, () {
+                final ch = {
+                  if (x['nom']!.toUpperCase() != p['nom']) 'nom': x['nom']!.toUpperCase(),
+                  if (x['prenoms'] != p['prenoms']) 'prenoms': x['prenoms']!,
+                };
+                if (ch.isEmpty) throw const RegleMetier('Aucun changement.');
+                Patients.modifier(s, d['patient'] as String, ch);
+              }, succes: 'Nom corrigé.'));
+            } else if (v == 'date') {
+              formulaire(context, 'Corriger la date d’entrée', [
+                Champ('date', 'Date d’entrée (JJ/MM/AAAA)', initial: dateFr(depuisIso(d['date_entree'] as String))),
+                const Champ('motif', 'Motif (obligatoire)', initial: 'Erreur de saisie'),
+              ], (c, x) => reussir(c, () => Desintox.corrigerDateEntree(s, id, isoDepuisFr(x['date']!), x['motif']!), succes: 'Date d’entrée corrigée.'));
+            } else if (v == 'versement') {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  duration: Duration(seconds: 8),
+                  content: Text('Touchez le versement erroné dans la liste, puis « Annuler l’opération » sur le reçu. '
+                      'Enregistrez ensuite le bon montant (avec l’icône calendrier en haut si la date est passée).')));
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'nom', child: Text('Corriger le nom du patient')),
+            PopupMenuItem(value: 'date', child: Text('Corriger la date d’entrée')),
+            PopupMenuItem(value: 'versement', child: Text('Corriger un montant versé')),
+          ],
+        ),
+      ]),
       bottomNavigationBar: sit.reste > 0 && s.peut('desintox', 'creer')
           ? SafeArea(
               child: Padding(
