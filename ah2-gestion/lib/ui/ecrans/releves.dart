@@ -117,7 +117,7 @@ class _EcranRelevesState extends State<EcranReleves> {
       else if (!etat.estCentral)
         const Carte(child: Text('Les relevés sont générés sur le PC central, après synchronisation de tous les appareils.')),
       const SizedBox(height: 16),
-      TitreSection('Suivi des relevés', sousTitre: '${suivi.where((r) => r['statut'] == 'genere').length} en attente de retour signé'),
+      TitreSection('Relevés officiels déjà générés', sousTitre: '${suivi.length} relevé(s)'),
       const SizedBox(height: 8),
       if (suivi.isEmpty) const EtatVide('Aucun relevé généré.'),
       Card(
@@ -125,18 +125,15 @@ class _EcranRelevesState extends State<EcranReleves> {
           for (final r in suivi)
             ListTile(
               title: Text('${r['numero']} · ${dateFr(depuisIso(r['date_actes'] as String))}'),
-              subtitle: Text(r['statut'] == 'retourne_signe'
-                  ? 'Retourné signé${(r['ecarts'] as int) > 0 ? ' · ${r['ecarts']} écart(s), ${r['ecarts_ouverts']} ouvert(s)' : ''}'
-                  : 'En attente · ${r['retard_jours']} j de retard'),
-              leading: Icon(r['statut'] == 'retourne_signe' ? Icons.task_alt : Icons.hourglass_top,
-                  color: r['statut'] == 'retourne_signe' ? Couleurs.hausse : Couleurs.stable),
+              subtitle: (r['ecarts'] as int) > 0 ? Text('${r['ecarts']} écart(s), ${r['ecarts_ouverts']} ouvert(s)') : null,
+              leading: const Icon(Icons.description_outlined, color: Couleurs.primaire),
               trailing: Wrap(spacing: 4, children: [
                 IconButton(
                   tooltip: 'PDF',
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   onPressed: () => afficherPdf(context, () => Documents.releve(b, r['numero'] as String), r['numero'] as String),
                 ),
-                if (s.peut('releves', 'creer') && r['statut'] == 'genere')
+                if (s.peut('releves', 'creer') && r['statut'] == 'genere' && b.param('alertes_controle', '0') == '1')
                   IconButton(
                     tooltip: 'Marquer retourné signé',
                     icon: const Icon(Icons.add_a_photo_outlined),

@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 
+import '../modules/depenses/accords.dart';
 import '../modules/depenses/depenses.dart';
 import '../modules/desintox/desintox.dart';
 import '../modules/hospitalisation/hospitalisation.dart';
@@ -202,6 +203,16 @@ class EtatsSuivi {
           Section(titre: 'Points d’attention', colonnes: const [Colonne('Alerte', poids: 2), Colonne('Détail', poids: 4)], lignes: [
             for (final a in alertes) [a['titre'], a['detail']]
           ], totaliser: false),
+        Section(titre: 'OK accordés par le responsable', colonnes: const [
+          Colonne('Heure', poids: 0.8),
+          Colonne('Patient', poids: 2),
+          Colonne('Accord', poids: 2.6),
+          Colonne('Services', poids: 1.6),
+          Colonne('Motif', poids: 2.4),
+        ], lignes: [
+          for (final a in Accords.duJour(b, date).reversed)
+            [heureFr(DateTime.parse(a['horodatage'] as String)), '${a['beneficiaire']} (${a['categorie']})', libelleAccord(a), a['services'], a['motif']]
+        ], totaliser: false),
         Section(titre: 'Observations du comptable', colonnes: const [Colonne('Observations', poids: 6)], lignes: [
           [obs.isEmpty ? 'Aucune observation.' : obs]
         ], totaliser: false),
@@ -218,6 +229,35 @@ class EtatsSuivi {
 }
 
 class EtatsAudit {
+  /// Cahier des OK accordés sur une période.
+  static Rapport accords(Base b, Periode p) => Rapport(
+        titre: 'OK accordés (examens et soins sans paiement complet)',
+        periode: p.libelle,
+        paysage: true,
+        sections: [
+          Section(colonnes: const [
+            Colonne('Date et heure', poids: 1.4),
+            Colonne('Patient', poids: 2),
+            Colonne('Interne ou externe', poids: 1),
+            Colonne('Accord', poids: 2.6),
+            Colonne('Services', poids: 1.6),
+            Colonne('Motif', poids: 2.4),
+            Colonne('Par', poids: 1.2),
+          ], lignes: [
+            for (final a in b.lignes('SELECT * FROM accords WHERE date BETWEEN ? AND ? AND annule=0 ORDER BY horodatage', [p.du, p.au]))
+              [
+                '${dateFr(DateTime.parse(a['horodatage'] as String))} ${heureFr(DateTime.parse(a['horodatage'] as String))}',
+                a['beneficiaire'],
+                a['categorie'],
+                libelleAccord(a),
+                a['services'],
+                a['motif'],
+                a['accorde_par'],
+              ]
+          ], totaliser: false),
+        ],
+      );
+
   static Rapport annulations(Base b, Periode p) => Rapport(
         titre: 'Annulations et motifs',
         periode: p.libelle,

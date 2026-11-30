@@ -174,34 +174,40 @@ class Rapports {
   static List<Map<String, String>> alertes(Base base) {
     final r = <Map<String, String>>[];
     final aujourdhui = dateIso(base.maintenant);
-    final plafond = base.paramInt('plafond_encaisse');
-    for (final c in base.lignes("SELECT * FROM tresoreries WHERE type='caisse' AND actif=1")) {
-      final s = Tresorerie.solde(base, c['id'] as String);
-      if (s > plafond) {
-        r.add({'niveau': 'orange', 'titre': 'Plafond de caisse dépassé', 'detail': '${c['libelle']} (${c['entite']}) : ${fcfa(s)} : proposer un versement en banque'});
+    // Contrôles de caisse et de relevés (plafond, arrêté, retour signé) :
+    // désactivés par défaut à la demande du comptable ; réactivables par le
+    // paramètre « alertes_controle ».
+    final controles = base.param('alertes_controle', '0') == '1';
+    if (controles) {
+      final plafond = base.paramInt('plafond_encaisse');
+      for (final c in base.lignes("SELECT * FROM tresoreries WHERE type='caisse' AND actif=1")) {
+        final s = Tresorerie.solde(base, c['id'] as String);
+        if (s > plafond) {
+          r.add({'niveau': 'orange', 'titre': 'Plafond de caisse dépassé', 'detail': '${c['libelle']} (${c['entite']}) : ${fcfa(s)} : proposer un versement en banque'});
+        }
+        final hier = ajouterJours(aujourdhui, -1);
+        final aTravaille = base.valeur('SELECT 1 FROM mouvements_tresorerie WHERE tresorerie=? AND date=?', [c['id'], hier]) != null;
+        final arrete = base.valeur(
+            'SELECT 1 FROM arretes_caisse WHERE tresorerie=? AND date=? AND uuid_op NOT IN (SELECT uuid_annule FROM annulations)',
+            [c['id'], hier]) != null;
+        if (aTravaille && !arrete) {
+          r.add({'niveau': 'orange', 'titre': 'Arrêté de caisse non fait', 'detail': '${c['libelle']} (${c['entite']}) · ${dateFr(depuisIso(hier))}'});
+        }
       }
-      final hier = ajouterJours(aujourdhui, -1);
-      final aTravaille = base.valeur('SELECT 1 FROM mouvements_tresorerie WHERE tresorerie=? AND date=?', [c['id'], hier]) != null;
-      final arrete = base.valeur(
-          'SELECT 1 FROM arretes_caisse WHERE tresorerie=? AND date=? AND uuid_op NOT IN (SELECT uuid_annule FROM annulations)',
-          [c['id'], hier]) != null;
-      if (aTravaille && !arrete) {
-        r.add({'niveau': 'orange', 'titre': 'Arrêté de caisse non fait', 'detail': '${c['libelle']} (${c['entite']}) · ${dateFr(depuisIso(hier))}'});
+      for (final rel in base.lignes("SELECT numero, genere_le FROM releves WHERE statut='genere'")) {
+        final j = joursEntre((rel['genere_le'] as String).substring(0, 10), aujourdhui);
+        if (j >= 1) r.add({'niveau': 'orange', 'titre': 'Relevé non retourné signé', 'detail': '${rel['numero']} · $j j de retard'});
       }
-    }
-    for (final rel in base.lignes("SELECT numero, genere_le FROM releves WHERE statut='genere'")) {
-      final j = joursEntre((rel['genere_le'] as String).substring(0, 10), aujourdhui);
-      if (j >= 1) r.add({'niveau': 'orange', 'titre': 'Relevé non retourné signé', 'detail': '${rel['numero']} · $j j de retard'});
     }
     for (final e in Desintox.echeancesImpayees(base)) {
       r.add({'niveau': 'rouge', 'titre': 'Échéance désintox impayée', 'detail': '${e['numero']} · ${fcfa(e['manquant'] as int)} prévu le ${dateFr(depuisIso(e['date'] as String))}'});
     }
     final enAttente = base.entier("SELECT COUNT(*) FROM depenses WHERE statut='en_attente' AND annule=0");
-    if (enAttente > 0) r.add({'niveau': 'orange', 'titre': 'Dépenses en attente de validation', 'detail': '$enAttente dépense(s)'});
+    if (controles && enAttente > 0) r.add({'niveau': 'orange', 'titre': 'Dépenses en attente de validation', 'detail': '$enAttente dépense(s)'});
     final anomalies = base.entier("SELECT COUNT(*) FROM anomalies_sync WHERE statut='a_traiter'");
     if (anomalies > 0) r.add({'niveau': 'rouge', 'titre': 'Anomalies de synchronisation', 'detail': '$anomalies à traiter'});
     final heures = base.paramInt('sync_alerte_heures');
-    for (final a in base.lignes("SELECT code, derniere_sync FROM appareils WHERE central=0 AND statut='autorise'")) {
+    for (final a in base.lignes("SELECT code, derniere_sync FROM appareils WHERE central=0 AND statut='autorise' AND ?", [controles ? 1 : 0])) {
       final d = a['derniere_sync'] as String?;
       if (d == null || base.maintenant.difference(DateTime.parse(d)).inHours > heures) {
         r.add({'niveau': 'orange', 'titre': 'Appareil non synchronisé', 'detail': '${a['code']} · ${d == null ? 'jamais' : 'depuis ${dateFr(DateTime.parse(d))} ${heureFr(DateTime.parse(d))}'}'});
@@ -212,7 +218,7 @@ class Rapports {
     if (base.param('alerte_deficit', '1') == '1') {
       final debutMois = '${aujourdhui.substring(0, 7)}-01';
       for (final ent in ['CS', 'ONG']) {
-        final nom = ent == 'CS' ? 'Centre de santé' : 'ONG';
+        final nom = ent == 'CS' ? 'Medical Center' : 'ONG';
         int somme(String racine, [String? activite]) => base.entier(
             "SELECT COALESCE(SUM(l.debit-l.credit),0) FROM lignes_ecriture l JOIN ecritures e ON e.id=l.ecriture "
             "WHERE e.entite=? AND e.date BETWEEN ? AND ? AND e.journal <> 'CL' AND l.compte LIKE ? ${activite != null ? 'AND l.activite=?' : ''}",

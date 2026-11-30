@@ -59,8 +59,12 @@ void main() {
           if (bas.evaluate().isEmpty) {
             await t.tap(find.text('Plus'));
             await t.pumpAndSettle();
-            await t.scrollUntilVisible(find.text(d.libelle).last, 80, scrollable: find.byType(Scrollable).last);
-            await t.tap(find.text(d.libelle).last);
+            final feuille = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+            final cible = find.descendant(of: find.byType(BottomSheet), matching: find.text(d.libelle));
+            await t.scrollUntilVisible(cible, 80, scrollable: feuille);
+            await t.ensureVisible(cible);
+            await t.pumpAndSettle();
+            await t.tap(cible);
           } else {
             await t.tap(bas.first);
           }

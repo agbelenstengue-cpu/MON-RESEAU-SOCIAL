@@ -253,6 +253,7 @@ class _ActionsDuJour extends StatelessWidget {
         if (s.peut('actes', 'creer')) action(Icons.storefront_outlined, 'Vente (miel, massage…)', () => nav.ouvrir('ventes')),
         if (s.peut('actes', 'creer')) action(Icons.point_of_sale_outlined, 'Encaisser', () => nav.ouvrir('encaissement')),
         if (s.peut('actes', 'creer')) action(Icons.biotech_outlined, 'Examen de laboratoire', () => nav.ouvrir('laboratoire')),
+        if (s.peut('actes', 'creer')) action(Icons.verified_outlined, 'Noter un OK', () => nav.ouvrir('accords')),
         if (s.peut('depenses', 'creer')) action(Icons.receipt_long_outlined, 'Dépense ou achat', () => nav.ouvrir('depenses')),
         if (s.peut('desintox', 'creer')) action(Icons.healing_outlined, 'Désintoxication', () => nav.ouvrir('desintox')),
         if (s.peut('stocks', 'creer') && Stocks.remedes(b).isNotEmpty)

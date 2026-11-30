@@ -9,6 +9,7 @@ import 'package:ah2_gestion/demo/demonstration.dart';
 import 'package:ah2_gestion/modules/actes/actes.dart';
 import 'package:ah2_gestion/modules/comptabilite/import_sage.dart';
 import 'package:ah2_gestion/modules/comptabilite/moteur.dart';
+import 'package:ah2_gestion/modules/depenses/accords.dart';
 import 'package:ah2_gestion/modules/depenses/depenses.dart';
 import 'package:ah2_gestion/modules/desintox/desintox.dart';
 import 'package:ah2_gestion/modules/paie/paie.dart';
@@ -255,5 +256,20 @@ void main() {
     Operations.annuler(c, av2.uuid, 'Erreur');
     expect(Paie.avancesEnCours(b, e), 0);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('cahier des OK : noté avec l’heure, dans le compte rendu du soir', () {
+    final env = Environnement(debut: DateTime(2026, 11, 30, 10, 15));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    expect(() => Accords.noter(c, beneficiaire: 'X', categorie: 'externe', nature: 'gratuit', motif: ''), throwsA(isA<RegleMetier>()));
+    Accords.noter(c, beneficiaire: 'Mme Ngo', categorie: 'externe', nature: 'moitie', montant: 2500, services: 'Laboratoire', motif: 'Urgence');
+    final p = Patients.creer(c, nom: 'INTERNE').d<String>('id');
+    Accords.noter(c, patient: p, categorie: 'interne', nature: 'sans_paiement', motif: 'Famille paiera vendredi');
+    expect(Accords.duJour(b, '2026-11-30').length, 2);
+    expect(Accords.duJour(b, '2026-11-30').last['horodatage'], startsWith('2026-11-30T10:15'));
+    final cr = EtatsSuivi.compteRendu(b, '2026-11-30');
+    expect(cr.sections.firstWhere((x) => x.titre == 'OK accordés par le responsable').lignes.length, 2);
+    expect(EtatsAudit.accords(b, const Periode('2026-11-01', '2026-11-30')).sections.first.lignes.length, 2);
   });
 }

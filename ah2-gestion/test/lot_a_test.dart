@@ -194,7 +194,7 @@ void main() {
       LigneSaisie('4011', credit: 50000),
     ]);
     final al = Rapports.alertes(env.central);
-    expect(al.any((a) => a['titre'] == 'Déficit du mois : Centre de santé'), isTrue);
+    expect(al.any((a) => a['titre'] == 'Déficit du mois : Medical Center'), isTrue);
     expect(al.any((a) => a['titre'] == 'Activité déficitaire ce mois'), isFalse);
   });
 }

@@ -126,6 +126,8 @@ class Catalogue {
         (b, p) => EtatsSuivi.compteRendu(b, p.date)),
     DefRapport('statistiques', 'Gestion', 'Statistiques', 'Évolution des recettes et des charges, répartitions par service et par nature.',
         {Filtre.periode}, (b, p) => Statistiques.calculer(b, p.periode, entite: p.filtres.entite).rapport()),
+    DefRapport('accords', 'Contrôle', 'OK accordés (sans paiement, moitié, montant convenu)', 'Patient, motif, heure, services concernés.',
+        {Filtre.periode}, (b, p) => EtatsAudit.accords(b, p.periode)),
     DefRapport('audit_annulations', 'Contrôle', 'Annulations et motifs', '', {Filtre.periode}, (b, p) => EtatsAudit.annulations(b, p.periode)),
     DefRapport('audit_gratuites', 'Contrôle', 'Gratuités et remises', '', {Filtre.periode}, (b, p) => EtatsAudit.gratuitesRemises(b, p.periode)),
     DefRapport('audit_ecarts', 'Contrôle', 'Écarts de caisse', '', {Filtre.periode}, (b, p) => EtatsAudit.ecartsCaisse(b, p.periode)),

@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/logo.dart';
 import '../widgets/pdf_ui.dart';
 import '../widgets/formulaire.dart';
+import 'accords_ecran.dart';
 import 'assistants.dart';
 import 'caisse.dart';
 import 'comptabilite.dart';
@@ -40,6 +41,7 @@ class Destination {
         'encaissement': 'Encaisser',
         'laboratoire': 'Labo',
         'ventes': 'Ventes',
+        'accords': 'OK',
         'depenses': 'Dépenses',
         'patients': 'Patients',
         'desintox': 'Désintox',
@@ -65,6 +67,7 @@ final destinations = <Destination>[
   Destination('laboratoire', 'Laboratoire', Icons.biotech_outlined, (e) => _peut(e, 'actes'), () => const EcranLaboratoire()),
   Destination('depenses', 'Dépenses et achats', Icons.receipt_long_outlined, (e) => _peut(e, 'depenses'), () => const EcranDepenses()),
   Destination('encaissement', 'Encaissement (consultations…)', Icons.point_of_sale_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranEncaissement()),
+  Destination('accords', 'OK accordés', Icons.verified_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranAccords()),
   Destination('patients', 'Patients', Icons.people_alt_outlined, (e) => _peut(e, 'patients'), () => const EcranPatients()),
   Destination('desintox', 'Désintoxication', Icons.healing_outlined, (e) => _peut(e, 'desintox'), () => const EcranDesintox()),
   Destination('hospitalisation', 'Hospitalisation', Icons.bed_outlined, (e) => _peut(e, 'hospitalisation'), () => const EcranHospitalisation()),
@@ -210,7 +213,9 @@ class _CoquilleState extends State<Coquille> {
         showDragHandle: true,
         isScrollControlled: true,
         builder: (c) => SafeArea(
-          child: ListView(shrinkWrap: true, children: [
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.8),
+            child: ListView(shrinkWrap: true, children: [
             for (final d in autres)
               ListTile(
                 leading: Icon(d.icone),
@@ -221,6 +226,7 @@ class _CoquilleState extends State<Coquille> {
                 },
               ),
           ]),
+          ),
         ),
       );
 
@@ -243,6 +249,7 @@ class _CoquilleState extends State<Coquille> {
               if (s.peut('actes', 'creer')) tuile(Icons.storefront_outlined, 'Vente (miel, massage…)', () => _ouvrir('ventes')),
               if (s.peut('actes', 'creer')) tuile(Icons.point_of_sale, 'Nouvel encaissement', () => _ouvrir('encaissement')),
               if (s.peut('actes', 'creer')) tuile(Icons.biotech_outlined, 'Nouvel examen de laboratoire', () => _ouvrir('laboratoire')),
+              if (s.peut('actes', 'creer')) tuile(Icons.verified_outlined, 'Noter un OK (sans paiement, moitié…)', () => _ouvrir('accords')),
               if (s.peut('patients', 'creer'))
                 tuile(Icons.person_add_alt, 'Nouveau patient', () => nouveauPatient(context)),
               if (s.peut('desintox', 'creer'))

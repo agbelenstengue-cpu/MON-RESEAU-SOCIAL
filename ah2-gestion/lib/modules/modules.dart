@@ -5,6 +5,7 @@ import '../noyau/operations.dart';
 import 'actes/actes.dart';
 import 'cloture/cloture.dart';
 import 'comptabilite/comptabilite.dart';
+import 'depenses/accords.dart';
 import 'depenses/depenses.dart';
 import 'desintox/desintox.dart';
 import 'dons/dons.dart';
@@ -38,4 +39,5 @@ void initialiserModules() {
   Paie.declarer();
   Immobilisations.declarer();
   Depenses.declarer();
+  Accords.declarer();
 }

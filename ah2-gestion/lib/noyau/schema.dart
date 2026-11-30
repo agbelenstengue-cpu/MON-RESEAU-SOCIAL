@@ -11,7 +11,7 @@ library;
 
 /// Version du schéma. Une mise à jour du logiciel n'efface jamais rien :
 /// chaque nouvelle version ajoute des tables ou des colonnes (voir [migrations]).
-const int versionSchema = 4;
+const int versionSchema = 5;
 
 const String schemaSql = r'''
 -- ============================== PARAMÉTRAGE ==============================
@@ -754,5 +754,24 @@ CREATE TABLE regularisations (
   ecart INTEGER NOT NULL,
   motif TEXT NOT NULL DEFAULT ''
 ) STRICT;
+""",
+  5: r"""
+-- ---------- « OK » accordés par le responsable : examens ou soins faits sans
+-- paiement préalable, à moitié, ou pour un montant convenu.
+CREATE TABLE accords (
+  uuid_op TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  horodatage TEXT NOT NULL,
+  patient TEXT,
+  beneficiaire TEXT NOT NULL,
+  categorie TEXT NOT NULL,          -- interne ou externe
+  nature TEXT NOT NULL,             -- sans_paiement, moitie, montant, gratuit
+  montant INTEGER NOT NULL DEFAULT 0,
+  services TEXT NOT NULL,
+  motif TEXT NOT NULL,
+  accorde_par TEXT NOT NULL,
+  annule INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX accords_date ON accords(date);
 """,
 };
