@@ -15,6 +15,73 @@ import '../noyau/outils.dart';
 import 'modele.dart';
 
 class EtatsPaie {
+  static const _moisEn = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+
+  /// « Personnel Salaries statement » : le tableau de paie de la structure,
+  /// le responsable en tête. Avant calcul, les montants prévus sont affichés.
+  static Rapport etatSalaires(Base b, String entite, String periode) {
+    final lignes = <List<Object?>>[];
+    for (final e in Paie.employes(b, entite)) {
+      final bu = b.ligne('SELECT * FROM bulletins WHERE employe=? AND periode=? AND annule=0', [e['id'], periode]);
+      if (bu == null && e['actif'] != 1) continue;
+      final d = bu == null ? null : jsonDecode(bu['detail'] as String) as Map;
+      final salaire = (d?['salaire'] as int?) ?? ((d?['base'] as int?) ?? (e['salaire_base'] as int)) + ((d?['primes'] as int?) ?? (e['primes'] as int));
+      final avance = (d?['avances'] as int?) ?? Paie.avancesEnCours(b, e['id'] as String);
+      final sanction = (d?['sanction'] as int?) ?? 0;
+      final cotisations = (d?['retenues'] as int?) ?? 0;
+      final netPayable = salaire - avance - sanction - cotisations;
+      final detteAvant = (d?['dette_avant'] as int?) ?? Paie.detteEnCours(b, e['id'] as String);
+      final aRetenir = (d?['dette_retenue'] as int?) ?? ((e['retenue_mensuelle'] as int) < detteAvant ? e['retenue_mensuelle'] as int : detteAvant);
+      final reste = netPayable - aRetenir;
+      final paye = bu != null && Paie.netAPayer(b, entite, e['id'] as String) <= 0 && reste > 0;
+      lignes.add([
+        e['matricule'],
+        e['nom'],
+        salaire,
+        avance == 0 ? null : avance,
+        sanction == 0 ? null : sanction,
+        netPayable,
+        e['cni'],
+        detteAvant == 0 ? null : detteAvant,
+        aRetenir == 0 ? null : aRetenir,
+        detteAvant == 0 ? null : detteAvant - aRetenir,
+        reste,
+        bu == null ? 'prévu' : (paye ? 'payé' : ''),
+      ]);
+    }
+    final m = int.parse(periode.substring(5, 7));
+    return Rapport(
+      titre: 'Personnel Salaries statement',
+      entite: entite,
+      periode: 'Month: ${_moisEn[m - 1]} · Year: ${periode.substring(0, 4)} · ${entite == 'CS' ? 'Medical Center' : 'ONG'}',
+      paysage: true,
+      filtres: [
+        for (final r in b.lignes('SELECT nom FROM employes WHERE entite=? AND responsable=1 AND actif=1', [entite]))
+          '${entite == 'CS' ? 'Head of the Medical Center' : 'Head of the NGO'} : ${r['nom']}',
+      ],
+      sections: [
+        Section(colonnes: const [
+          Colonne('Matricule', poids: 1),
+          Colonne('Names', poids: 2.6),
+          Colonne('Current Salary', type: TypeColonne.montant),
+          Colonne('Advance Taken', type: TypeColonne.montant),
+          Colonne('Sanction', type: TypeColonne.montant),
+          Colonne('Net payable', type: TypeColonne.montant),
+          Colonne('CNI', poids: 1.1),
+          Colonne('Balance Owed By Employee', type: TypeColonne.montant),
+          Colonne('Balance to be deducted', type: TypeColonne.montant),
+          Colonne('Balance after deduction', type: TypeColonne.montant),
+          Colonne('Balance pending', type: TypeColonne.montant),
+          Colonne('Paid', poids: 0.6),
+        ], lignes: lignes, libelleTotal: 'Totals'),
+      ],
+      signatures: [
+        entite == 'CS' ? 'The Head of the Medical Center' : 'The Head of the NGO',
+        'The Accountant',
+      ],
+    );
+  }
+
   static Rapport bulletin(Base b, String employe, String periode) {
     final bu = b.ligne('SELECT * FROM bulletins WHERE employe=? AND periode=? AND annule=0', [employe, periode]) ??
         (throw RegleMetier('Aucun bulletin pour $periode.'));

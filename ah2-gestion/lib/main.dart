@@ -16,8 +16,10 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'modules/modules.dart';
+import 'modules/paie/paie.dart';
 import 'modules/parametrage/parametrage.dart';
 import 'noyau/base.dart';
+import 'noyau/session.dart';
 import 'pdf/documents.dart';
 import 'ui/app.dart';
 import 'ui/etat_app.dart';
@@ -53,7 +55,10 @@ Future<void> ouvrirBaseLocale(EtatApp etat) async {
   final appareil = await _codeAppareil(dossier.path);
   final base = Base.ouvrir(chemin: chemin, appareil: appareil ?? 'NOUVEAU', cle: cle);
   // Mise à jour du logiciel : le paramétrage est complété, jamais écrasé.
-  if (Parametrage.estCentral(base)) Parametrage.completerReferentiels(base);
+  if (Parametrage.estCentral(base)) {
+    Parametrage.completerReferentiels(base);
+    await miseANiveauCentrale(base);
+  }
   etat.ouvrir(base, chemin, cle: cle);
   await etat.demarrerServices();
 }
@@ -92,6 +97,37 @@ Future<void> chargerPolices() async {
   await arial.load();
   Documents.configurerPolices(normale: normale, gras: gras, italique: italique, grasItalique: grasItalique);
 }
+
+/// Ajouts apportés par la version définitive, une seule fois et sans rien
+/// écraser : entête de l'entreprise, personnel enregistré d'office.
+Future<void> miseANiveauCentrale(Base base) async {
+  try {
+    if (base.param('entete_defaut', '0') != '1' && base.valeur('SELECT 1 FROM entites WHERE entete IS NOT NULL') == null) {
+      final entete = await enteteParDefaut();
+      base.transaction(() {
+        base.exec('UPDATE entites SET entete=?', [entete]);
+        base.definirParam('entete_defaut', '1');
+      });
+    }
+    final u = sessionPrincipale(base);
+    if (u != null) Paie.importerSalariesInitiaux(u);
+  } catch (_) {
+    // La mise à niveau sera retentée au prochain démarrage.
+  }
+}
+
+/// Session du comptable (utilisateur principal) pour les tâches automatiques.
+Session? sessionPrincipale(Base base) {
+  for (final id in [base.param('utilisateur_par_defaut', ''), 'comptable']) {
+    final u = base.ligne("SELECT * FROM utilisateurs WHERE (identifiant=? OR id=?) AND actif=1 AND role='comptable'", [id, id]);
+    if (u != null) return Session.depuisLigne(base, u);
+  }
+  final u = base.ligne("SELECT * FROM utilisateurs WHERE role='comptable' AND actif=1 LIMIT 1");
+  return u == null ? null : Session.depuisLigne(base, u);
+}
+
+/// Entête de l'entreprise livrée avec le logiciel (Medical Center et ONG).
+Future<Uint8List> enteteParDefaut() async => (await rootBundle.load('assets/images/entete_ah2.png')).buffer.asUint8List();
 
 /// Logo livré par défaut (celui de la structure), remplaçable dans le paramétrage.
 Future<Uint8List> logoParDefaut() async => (await rootBundle.load('assets/images/logo_ah2.png')).buffer.asUint8List();

@@ -1,0 +1,432 @@
+/// Ventes de produits et services : miel, remèdes et autres produits
+/// traditionnels (retirés du stock), massages et autres services ; relevé
+/// des ventes du jour ou du mois ; produits et prix.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../modules/parametrage/parametrage.dart';
+import '../../modules/stocks/stocks.dart';
+import '../../modules/tresorerie/tresorerie.dart';
+import '../../modules/ventes/ventes.dart';
+import '../../noyau/operations.dart';
+import '../../noyau/outils.dart';
+import '../../pdf/documents.dart';
+import '../../rapports/etats_ventes.dart';
+import '../../rapports/modele.dart';
+import '../etat_app.dart';
+import '../theme.dart';
+import '../widgets/commun.dart';
+import '../widgets/formulaire.dart';
+import '../widgets/pdf_ui.dart';
+import 'patients.dart';
+import 'stocks_ecran.dart';
+
+class EcranVentes extends StatelessWidget {
+  const EcranVentes({super.key});
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 3,
+        child: Column(children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
+              Tab(text: 'Nouvelle vente'),
+              Tab(text: 'Ventes et relevés'),
+              Tab(text: 'Produits, prix et stock'),
+            ]),
+          ),
+          const Expanded(child: TabBarView(children: [_NouvelleVente(), _VentesDuJour(), _Produits()])),
+        ]),
+      );
+}
+
+class _Ligne {
+  final String code;
+  final bool service;
+  final String libelle;
+  final int prix;
+  int quantite;
+  _Ligne(this.code, this.service, this.libelle, this.prix, this.quantite);
+}
+
+class _NouvelleVente extends StatefulWidget {
+  const _NouvelleVente();
+  @override
+  State<_NouvelleVente> createState() => _NouvelleVenteState();
+}
+
+class _NouvelleVenteState extends State<_NouvelleVente> {
+  final List<_Ligne> _panier = [];
+  final _client = TextEditingController();
+  final _reference = TextEditingController();
+  String? _patient;
+  String _mode = Modes.especes;
+  String _filtre = '';
+  List<Operation>? _faites;
+
+  void _ajouter(String code, bool service, String libelle, int prix) => setState(() {
+        final l = _panier.where((x) => x.code == code && x.service == service);
+        if (l.isNotEmpty) {
+          l.first.quantite++;
+        } else {
+          _panier.add(_Ligne(code, service, libelle, prix, 1));
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final etat = Etat.de(context);
+    final b = etat.base!;
+    final s = etat.session!;
+    if (_faites != null) return _confirmation(context);
+    final jour = dateIso(b.maintenant);
+    final q = _filtre.toLowerCase();
+    final produits = [
+      for (final p in b.lignes("SELECT * FROM produits WHERE actif=1 AND stock IN ('PHT','PHM') AND prix_vente>0 ORDER BY stock DESC, designation"))
+        if ((p['designation'] as String).toLowerCase().contains(q)) p
+    ];
+    final services = [
+      for (final a in b.lignes(
+          "SELECT c.*, t.libelle AS service FROM actes_catalogue c JOIN activites t ON t.code=c.activite WHERE c.actif=1 AND c.activite<>'LAB' ORDER BY t.libelle, c.libelle"))
+        if ((a['libelle'] as String).toLowerCase().contains(q) || (a['service'] as String).toLowerCase().contains(q)) a
+    ];
+    int prixActe(String code) {
+      try {
+        return Parametrage.tarif(b, code, jour);
+      } on RegleMetier {
+        return 0;
+      }
+    }
+
+    final total = _mode == Modes.gratuit ? 0 : _panier.fold<int>(0, (t, l) => t + l.prix * l.quantite);
+    final patient = _patient == null ? null : b.ligne('SELECT * FROM patients WHERE id=?', [_patient]);
+    final etroit = MediaQuery.sizeOf(context).width < 600;
+    Widget tuile(String titre, String detail, VoidCallback f, {bool alerte = false}) => SizedBox(
+          width: etroit ? double.infinity : 210,
+          child: Carte(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            onTap: f,
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(titre, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  Text(detail, style: TextStyle(fontSize: 12, color: alerte ? Couleurs.baisse : Theme.of(context).hintColor)),
+                ]),
+              ),
+              const Icon(Icons.add_circle_outline, color: Couleurs.primaire),
+            ]),
+          ),
+        );
+    return Column(children: [
+      Expanded(
+        child: PageContenu(largeurMax: 980, enfants: [
+          TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher un produit ou un service (miel, massage…)'),
+            onChanged: (v) => setState(() => _filtre = v),
+          ),
+          const SizedBox(height: 12),
+          if (produits.isNotEmpty) ...[
+            const Text('Produits', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final p in produits)
+                () {
+                  final dispo = Stocks.quantite(b, p['code'] as String);
+                  return tuile(p['designation'] as String, '${fcfa(p['prix_vente'] as int)} · stock $dispo ${p['unite']}',
+                      () => _ajouter(p['code'] as String, false, p['designation'] as String, p['prix_vente'] as int),
+                      alerte: dispo <= 0);
+                }(),
+            ]),
+            const SizedBox(height: 14),
+          ],
+          if (produits.isEmpty && _filtre.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('Aucun produit en vente : fixez un prix dans l’onglet « Produits, prix et stock » (par exemple le miel).'),
+            ),
+          const Text('Services', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final a in services)
+              tuile(a['libelle'] as String, '${a['service']} · ${fcfa(prixActe(a['code'] as String))}',
+                  () => _ajouter(a['code'] as String, true, a['libelle'] as String, prixActe(a['code'] as String))),
+          ]),
+          const SizedBox(height: 18),
+          if (_panier.isNotEmpty) ...[
+            const TitreSection('Vente en cours'),
+            Card(
+              child: Column(children: [
+                for (final l in _panier)
+                  ListTile(
+                    dense: true,
+                    title: Text(l.libelle),
+                    subtitle: Text('${fcfa(l.prix)} × ${l.quantite}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                          icon: const Icon(Icons.remove),
+                          onPressed: () => setState(() => l.quantite > 1 ? l.quantite-- : _panier.remove(l))),
+                      Text('${l.quantite}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      IconButton(icon: const Icon(Icons.add), onPressed: () => setState(() => l.quantite++)),
+                      SizedBox(width: 96, child: Text(fcfa(l.prix * l.quantite), textAlign: TextAlign.right)),
+                    ]),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: patient != null
+                    ? Text('Patient : ${patient['nom']} ${patient['prenoms']}', style: const TextStyle(fontWeight: FontWeight.w600))
+                    : TextField(
+                        controller: _client,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Client (facultatif)', hintText: 'Laisser vide : « Client divers »')),
+              ),
+              TextButton(
+                onPressed: () async {
+                  if (_patient != null) return setState(() => _patient = null);
+                  final id = await choisirPatient(context);
+                  if (id != null) setState(() => _patient = id);
+                },
+                child: Text(_patient == null ? 'Patient enregistré' : 'Retirer'),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            ChoixPastilles<String>(
+              options: [
+                for (final m in [Modes.especes, Modes.orange, Modes.mtn, Modes.virement, if (_patient != null) Modes.credit]) (m, Modes.libelles[m]!)
+              ],
+              valeur: _mode,
+              onChanged: (v) => setState(() => _mode = v),
+            ),
+            if (_mode != Modes.especes && _mode != Modes.credit) ...[
+              const SizedBox(height: 8),
+              TextField(controller: _reference, decoration: const InputDecoration(labelText: 'Référence de la transaction')),
+            ],
+          ],
+        ]),
+      ),
+      Material(
+        elevation: 8,
+        color: Theme.of(context).colorScheme.surface,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Flex(
+              direction: etroit ? Axis.vertical : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: etroit ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+              children: [
+                Flexible(fit: FlexFit.loose, child: Text('Total : ${fcfa(total)}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                const SizedBox(width: 12, height: 8),
+                FilledButton.icon(
+                  onPressed: _panier.isEmpty
+                      ? null
+                      : () {
+                          final ops = executer(
+                              context,
+                              () => Ventes.vendre(s,
+                                  articles: [for (final l in _panier) ArticleVente(l.code, service: l.service, quantite: l.quantite, prix: l.service ? null : l.prix)],
+                                  mode: _mode,
+                                  reference: _reference.text.trim().isEmpty ? null : _reference.text.trim(),
+                                  patient: _patient,
+                                  client: _client.text),
+                              succes: 'Vente enregistrée.');
+                          if (ops != null) setState(() => _faites = ops);
+                        },
+                  icon: const Icon(Icons.check),
+                  label: Text(_mode == Modes.credit ? 'Enregistrer (à crédit)' : 'Encaisser'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _confirmation(BuildContext context) => PageContenu(largeurMax: 520, enfants: [
+        const SizedBox(height: 24),
+        const CircleAvatar(radius: 34, backgroundColor: Color(0xFFE3F4E8), child: Icon(Icons.check, size: 38, color: Couleurs.hausse)),
+        const SizedBox(height: 14),
+        const Text('Vente enregistrée', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        const Text('Le stock est diminué et l’argent est ajouté à la trésorerie.', textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        for (final op in _faites!)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.receipt_long),
+              title: Text(op.piece ?? ''),
+              subtitle: Text(fcfa(op.d<int?>('total') ?? 0)),
+              trailing: const Text('Reçu'),
+              onTap: () => afficherRecu(context, op.uuid),
+            ),
+          ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: () => setState(() {
+            _faites = null;
+            _panier.clear();
+            _client.clear();
+            _reference.clear();
+            _patient = null;
+          }),
+          child: const Text('Nouvelle vente'),
+        ),
+      ]);
+}
+
+class _VentesDuJour extends StatefulWidget {
+  const _VentesDuJour();
+  @override
+  State<_VentesDuJour> createState() => _VentesDuJourState();
+}
+
+class _VentesDuJourState extends State<_VentesDuJour> {
+  DateTime? _jour;
+  bool _mois = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Etat.de(context).base!;
+    final jour = _jour ?? b.maintenant;
+    final periode = _mois ? Periode.mois(dateIso(jour)) : Periode.jour(dateIso(jour));
+    final r = EtatsVentes.releve(b, periode);
+    final detail = r.sections.first.lignes;
+    return PageContenu(enfants: [
+      Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        ChoixPastilles<bool>(options: const [(false, 'Jour'), (true, 'Mois')], valeur: _mois, onChanged: (v) => setState(() => _mois = v)),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.event),
+          label: Text(_mois ? 'Mois de ${dateFr(jour).substring(3)}' : dateFr(jour)),
+          onPressed: () async {
+            final d = await showDatePicker(context: context, initialDate: jour, firstDate: DateTime(2020), lastDate: b.maintenant);
+            if (d != null) setState(() => _jour = d);
+          },
+        ),
+        FilledButton.icon(
+          onPressed: () => afficherPdf(context, () => Documents.rapport(b, r), r.nomFichier),
+          icon: const Icon(Icons.visibility_outlined),
+          label: const Text('Relevé des ventes (PDF)'),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      Text('${r.synthese[0].$2} vente(s) · total ${r.synthese[1].$2}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      const SizedBox(height: 8),
+      if (detail.isEmpty)
+        const EtatVide('Aucune vente sur la période.', icone: Icons.point_of_sale_outlined)
+      else
+        Card(
+          child: Column(children: [
+            for (final l in detail.reversed)
+              ListTile(
+                dense: true,
+                title: Text('${l[3]} × ${l[4]}'),
+                subtitle: Text('${l[0]} · ${l[1]} · ${l[2]} · ${l[7]}'),
+                trailing: Text(fcfa(l[6] as int), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// Produits vendus (miel, remèdes, produits traditionnels…) : prix, stock,
+/// entrée en stock et fiche de stock.
+class _Produits extends StatelessWidget {
+  const _Produits();
+
+  @override
+  Widget build(BuildContext context) {
+    final etat = Etat.de(context);
+    final b = etat.base!;
+    final s = etat.session!;
+    final ok = s.peut('stocks', 'creer') && etat.estCentral;
+    final produits = b.lignes("SELECT * FROM produits WHERE actif=1 AND stock='PHT' ORDER BY designation");
+    return PageContenu(largeurMax: 900, enfants: [
+      Wrap(spacing: 10, runSpacing: 10, children: [
+        if (ok)
+          FilledButton.icon(
+            onPressed: () => formulaire(context, 'Nouveau produit traditionnel', const [
+              Champ('designation', 'Nom du produit (ex. Miel, Tisane…)'),
+              Champ('unite', 'Unité de vente (bouteille, litre, sachet, pot…)', initial: 'bouteille'),
+              Champ('prix', 'Prix de vente (FCFA)', nombre: true),
+              Champ('minimum', 'Alerte quand le stock descend sous', nombre: true, initial: '5'),
+            ], (c, v) => reussir(c, () {
+              final base = v['designation']!.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+              final racine = 'PT-${base.isEmpty ? 'PROD' : base.substring(0, base.length < 10 ? base.length : 10)}';
+              var code = racine;
+              for (var i = 2; b.valeur('SELECT 1 FROM produits WHERE code=?', [code]) != null; i++) {
+                code = '$racine$i';
+              }
+              Stocks.enregistrerProduit(s,
+                  code: code, designation: v['designation']!, stock: 'PHT', unite: v['unite']!, prixVente: int.tryParse(v['prix']!) ?? 0,
+                  stockMinimum: int.tryParse(v['minimum']!) ?? 0);
+            }, succes: 'Produit ajouté.')),
+            icon: const Icon(Icons.add),
+            label: const Text('Ajouter un produit'),
+          ),
+        if (s.peut('stocks', 'creer'))
+          OutlinedButton.icon(onPressed: () => ouvrirEntreeStock(context, stock: 'PHT'), icon: const Icon(Icons.input), label: const Text('Entrée en stock')),
+        OutlinedButton.icon(
+          onPressed: () {
+            final p = Periode.mois(dateIso(b.maintenant));
+            afficherPdf(context, () => Documents.rapport(b, EtatsVentes.ficheStock(b, 'PHT', p)), 'Fiche de stock');
+          },
+          icon: const Icon(Icons.inventory_outlined),
+          label: const Text('Fiche de stock du mois'),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      Card(
+        child: Column(children: [
+          for (final p in produits)
+            ListTile(
+              title: Text(p['designation'] as String),
+              subtitle: Text('Stock : ${Stocks.quantite(b, p['code'] as String)} ${p['unite']}${p['remede'] == 1 ? ' · remède (désintoxication)' : ''}'),
+              trailing: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                TextButton(
+                  onPressed: !ok
+                      ? null
+                      : () => formulaire(context, 'Prix : ${p['designation']}', [
+                            Champ('prix', 'Prix de vente par ${p['unite']} (FCFA)', nombre: true, initial: '${p['prix_vente']}'),
+                          ], (c, v) => reussir(
+                              c,
+                              () => p['remede'] == 1
+                                  ? Stocks.prixLitre(s, p['code'] as String, int.tryParse(v['prix']!) ?? 0)
+                                  : Stocks.enregistrerProduit(s,
+                                      code: p['code'] as String,
+                                      designation: p['designation'] as String,
+                                      stock: 'PHT',
+                                      forme: p['forme'] as String,
+                                      dosage: p['dosage'] as String,
+                                      unite: p['unite'] as String,
+                                      prixVente: int.tryParse(v['prix']!) ?? 0,
+                                      stockMinimum: p['stock_minimum'] as int,
+                                      producteur: p['producteur'] as String,
+                                      origine: p['origine'] as String,
+                                      preparation: p['preparation'] as String),
+                              succes: 'Prix enregistré.')),
+                  child: Text(fcfa(p['prix_vente'] as int)),
+                ),
+                IconButton(
+                  tooltip: 'Fiche de stock',
+                  icon: const Icon(Icons.description_outlined),
+                  onPressed: () => afficherPdf(
+                      context,
+                      () => Documents.rapport(b, EtatsVentes.ficheStock(b, null, Periode('2000-01-01', dateIso(b.maintenant)), produit: p['code'] as String)),
+                      'Fiche de stock ${p['designation']}'),
+                ),
+              ]),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Text('Les médicaments de la pharmacie moderne se gèrent dans « Pharmacies et stocks ».', style: TextStyle(color: Theme.of(context).hintColor)),
+    ]);
+  }
+}

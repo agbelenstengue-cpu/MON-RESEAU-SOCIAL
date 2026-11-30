@@ -186,6 +186,9 @@ class Parametrage {
             "INSERT OR IGNORE INTO produits(code, designation, stock, forme, unite, prix_vente, stock_minimum, remede) VALUES (?,?,'PHT','liquide','litre',?,10,1)",
             r);
       }
+      // Produits vendus comme le miel (bouteille d'un litre) : prix à fixer par le comptable.
+      base.exec(
+          "INSERT OR IGNORE INTO produits(code, designation, stock, forme, unite, prix_vente, stock_minimum) VALUES ('MIEL','Miel (bouteille d’un litre)','PHT','liquide','bouteille',0,5)");
       for (final c in categoriesImmobilisationsDefaut) {
         base.exec(
             'INSERT OR IGNORE INTO categories_immobilisations(code, libelle, compte_immobilisation, compte_amortissement, duree_mois) VALUES (?,?,?,?,?)',

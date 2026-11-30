@@ -30,6 +30,7 @@ import 'statistiques_ecran.dart';
 import 'stocks_ecran.dart';
 import 'synchro.dart';
 import 'tableau_bord.dart';
+import 'ventes_ecran.dart';
 
 class Destination {
   final String id;
@@ -38,6 +39,7 @@ class Destination {
         'accueil': 'Accueil',
         'encaissement': 'Encaisser',
         'laboratoire': 'Labo',
+        'ventes': 'Ventes',
         'depenses': 'Dépenses',
         'patients': 'Patients',
         'desintox': 'Désintox',
@@ -59,9 +61,10 @@ bool _peut(EtatApp e, String module, [String action = 'voir']) => e.session!.peu
 
 final destinations = <Destination>[
   Destination('accueil', 'Tableau de bord', Icons.space_dashboard_outlined, (e) => true, () => const EcranTableauBord()),
-  Destination('encaissement', 'Encaissement', Icons.point_of_sale_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranEncaissement()),
+  Destination('ventes', 'Ventes de produits et services', Icons.storefront_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranVentes()),
   Destination('laboratoire', 'Laboratoire', Icons.biotech_outlined, (e) => _peut(e, 'actes'), () => const EcranLaboratoire()),
   Destination('depenses', 'Dépenses et achats', Icons.receipt_long_outlined, (e) => _peut(e, 'depenses'), () => const EcranDepenses()),
+  Destination('encaissement', 'Encaissement (consultations…)', Icons.point_of_sale_outlined, (e) => _peut(e, 'actes', 'creer'), () => const EcranEncaissement()),
   Destination('patients', 'Patients', Icons.people_alt_outlined, (e) => _peut(e, 'patients'), () => const EcranPatients()),
   Destination('desintox', 'Désintoxication', Icons.healing_outlined, (e) => _peut(e, 'desintox'), () => const EcranDesintox()),
   Destination('hospitalisation', 'Hospitalisation', Icons.bed_outlined, (e) => _peut(e, 'hospitalisation'), () => const EcranHospitalisation()),
@@ -163,7 +166,7 @@ class _CoquilleState extends State<Coquille> {
         const SizedBox(width: 8),
       ],
     );
-    final fab = const {'encaissement', 'laboratoire', 'documents'}.contains(dest.id)
+    final fab = const {'encaissement', 'laboratoire', 'documents', 'ventes'}.contains(dest.id)
         ? null
         : FloatingActionButton(
       tooltip: 'Actions rapides',
@@ -237,6 +240,7 @@ class _CoquilleState extends State<Coquille> {
           final s = etat.session!;
           return SafeArea(
             child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (s.peut('actes', 'creer')) tuile(Icons.storefront_outlined, 'Vente (miel, massage…)', () => _ouvrir('ventes')),
               if (s.peut('actes', 'creer')) tuile(Icons.point_of_sale, 'Nouvel encaissement', () => _ouvrir('encaissement')),
               if (s.peut('actes', 'creer')) tuile(Icons.biotech_outlined, 'Nouvel examen de laboratoire', () => _ouvrir('laboratoire')),
               if (s.peut('patients', 'creer'))

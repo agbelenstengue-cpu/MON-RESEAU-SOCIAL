@@ -296,8 +296,9 @@ void nouvelleDepenseNature(BuildContext context,
               ],
               const SizedBox(height: 10),
               Align(alignment: Alignment.centerLeft, child: BoutonPieceJointe(fichier: fichier, onChanged: (f) => maj(() => fichier = f))),
-              Text('Pièce obligatoire au-delà de ${fcfa(b.paramInt('seuil_piece_jointe'))} ; validation de la direction au-delà de '
-                  '${fcfa(b.paramInt('seuil_validation_depense'))}.', style: const TextStyle(fontSize: 12)),
+              Text(b.paramInt('seuil_piece_jointe') > 0
+                  ? 'Pièce obligatoire au-delà de ${fcfa(b.paramInt('seuil_piece_jointe'))}.'
+                  : 'Pièce jointe facultative.', style: const TextStyle(fontSize: 12)),
             ]),
           ),
         ),

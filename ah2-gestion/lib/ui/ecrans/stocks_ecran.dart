@@ -388,15 +388,21 @@ Future<void> ouvrirEntreeStock(BuildContext context, {required String stock}) {
   final donateurs = [for (final d in b.lignes('SELECT id, nom FROM donateurs ORDER BY nom')) (d['id'] as String, d['nom'] as String)];
   final commandes = [for (final c in b.lignes("SELECT uuid_op, piece FROM commandes WHERE statut='envoyee' ORDER BY date DESC")) (c['uuid_op'] as String, c['piece'] as String)];
   return formulaire(context, 'Entrée en stock', [
-    const Champ('origine', 'Origine', choix: [('achat', 'Achat (réception fournisseur)'), ('don', 'Don en nature'), ('retour', 'Retour')]),
-    Champ('fournisseur', 'Fournisseur (achat)', choix: [('', 'Aucun'), ...fournisseurs]),
+    const Champ('origine', 'Origine', choix: [
+      ('achat', 'Achat'),
+      ('production', 'Production de la structure (miel, remèdes…)'),
+      ('initial', 'Stock de départ (ce qu’il y a déjà en magasin)'),
+      ('don', 'Don en nature'),
+      ('retour', 'Retour'),
+    ]),
+    Champ('fournisseur', 'Fournisseur (achat)', choix: [('', 'Fournisseur divers'), ...fournisseurs]),
     Champ('donateur', 'Donateur (don)', choix: [('', 'Aucun'), ...donateurs]),
     Champ('commande', 'Bon de commande reçu', choix: [('', 'Aucun'), ...commandes]),
     Champ('produit', 'Produit', choix: produits),
     const Champ('quantite', 'Quantité', nombre: true),
-    const Champ('lot', 'Numéro de lot'),
-    const Champ('peremption', 'Date de péremption (JJ/MM/AAAA)'),
-    const Champ('cout', "Coût unitaire d'achat ou valeur estimée (FCFA)", nombre: true),
+    const Champ('lot', 'Numéro de lot (facultatif)'),
+    Champ('peremption', stock == 'PHM' ? 'Date de péremption (JJ/MM/AAAA)' : 'Date de péremption (JJ/MM/AAAA, facultatif)'),
+    const Champ('cout', "Coût unitaire (prix d'achat ou coût de revient, FCFA)", nombre: true),
     const Champ('facture', 'N° de facture fournisseur'),
     Champ('paiement', 'Paiement (achat)', choix: [
       ('', 'À crédit : dette envers le fournisseur'),

@@ -12,10 +12,12 @@ import 'package:ah2_gestion/modules/paie/paie.dart';
 import 'package:ah2_gestion/modules/patients/patients.dart';
 import 'package:ah2_gestion/modules/stocks/stocks.dart';
 import 'package:ah2_gestion/modules/tresorerie/tresorerie.dart';
+import 'package:ah2_gestion/modules/ventes/ventes.dart';
 import 'package:ah2_gestion/noyau/outils.dart';
 import 'package:ah2_gestion/noyau/session.dart';
 import 'package:ah2_gestion/rapports/catalogue.dart';
 import 'package:ah2_gestion/rapports/etats_suivi_audit.dart';
+import 'package:ah2_gestion/rapports/etats_ventes.dart';
 import 'package:ah2_gestion/rapports/modele.dart';
 import 'package:ah2_gestion/rapports/statistiques.dart';
 import 'package:test/test.dart';
@@ -182,6 +184,32 @@ void main() {
     Tresorerie.regulariser(c, tresorerie: 'CS-CAISSE', reel: 35000, motif: 'Comptage du 28/11');
     expect(Tresorerie.solde(b, 'CS-CAISSE'), 35000);
     expect(b.param('controle_caisse_depuis'), '2026-11-28');
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('vente de miel et de massage en un geste ; fiche de stock ; relevé des ventes', () {
+    final env = Environnement(debut: DateTime(2026, 11, 28, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    Stocks.enregistrerProduit(c, code: 'MIEL', designation: 'Miel (bouteille d’un litre)', stock: 'PHT', unite: 'bouteille', prixVente: 5000);
+    Stocks.entrer(c, stock: 'PHT', origine: 'production', lignes: const [LigneStock('MIEL', 20, coutUnitaire: 2500)]);
+    Stocks.entrer(c, stock: 'PHT', origine: 'achat', lignes: const [LigneStock('MIEL', 5, coutUnitaire: 3000)]);
+    expect(Stocks.quantite(b, 'MIEL'), 25);
+    final ops = Ventes.vendre(c,
+        articles: const [ArticleVente('MIEL', quantite: 3), ArticleVente('MASS-30', service: true)], mode: Modes.especes, client: 'M. Abena');
+    expect(ops.length, 2);
+    expect(Stocks.quantite(b, 'MIEL'), 22);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 3 * 5000 + 5000);
+    final r = EtatsVentes.releve(b, const Periode('2026-11-28', '2026-11-28'));
+    expect(r.sections.first.lignes.length, 2);
+    expect(r.synthese.last.$2, fcfa(20000));
+    expect(r.sections.first.lignes.first[2], 'M. Abena');
+    final f = EtatsVentes.ficheStock(b, 'PHT', const Periode('2026-11-01', '2026-11-30'), produit: 'MIEL');
+    final lignes = f.sections.single.lignes;
+    expect(lignes.last[5], 22);
+    expect(f.sections.single.ligneTotal![3], 25);
+    expect(f.sections.single.ligneTotal![4], 3);
+    expect(() => Ventes.vendre(c, articles: const [ArticleVente('MIEL', quantite: 100)]), throwsA(isA<RegleMetier>()));
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }

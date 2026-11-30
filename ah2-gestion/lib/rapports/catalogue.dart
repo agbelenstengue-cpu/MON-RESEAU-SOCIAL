@@ -9,6 +9,7 @@ import 'etats_gestion.dart';
 import 'etats_phase3.dart';
 import 'etats_stocks_hospitalisation.dart';
 import 'etats_suivi_audit.dart';
+import 'etats_ventes.dart';
 import 'statistiques.dart';
 import 'modele.dart';
 
@@ -82,6 +83,10 @@ class Catalogue {
     DefRapport('dons', 'Dons et subventions', 'État des dons', 'Par donateur, par nature ; dons au-delà du seuil.', {Filtre.periode, Filtre.subvention},
         (b, p) => EtatsGestion.dons(b, p.filtres)),
     DefRapport('subventions', 'Dons et subventions', 'Suivi des subventions', 'Budget, réalisé et solde par ligne.', {}, (b, p) => EtatsGestion.subventions(b)),
+    DefRapport('releve_ventes', 'Gestion', 'Relevé des ventes (produits et services)', 'Chaque vente du jour, du mois ou de la période ; récapitulatif par article.',
+        {Filtre.periode, Filtre.activite}, (b, p) => EtatsVentes.releve(b, p.periode, activite: p.filtres.activite)),
+    DefRapport('fiche_stock', 'Stocks', 'Fiche de stock', 'Pour chaque produit : date, pièce, libellé, entrée, sortie, stock restant.',
+        {Filtre.periode, Filtre.stock}, (b, p) => EtatsVentes.ficheStock(b, p.filtres.stock, p.periode)),
     DefRapport('stocks_etat', 'Stocks', 'État des stocks et valorisation', 'Quantités par lot et valeur au CUMP.', {Filtre.date, Filtre.stock},
         (b, p) => EtatsStocks.etat(b, p.filtres.stock, p.date)),
     DefRapport('stocks_mouvements', 'Stocks', 'Mouvements de stock', 'Entrées et sorties détaillées.', {Filtre.periode, Filtre.stock},

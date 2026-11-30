@@ -208,7 +208,9 @@ class Tresorerie {
       if (compte(base, treso)['entite'] != entite) {
         throw const RegleMetier("Le compte de trésorerie n'appartient pas à cette entité.");
       }
-      final aValider = montant > base.paramInt('seuil_validation_depense');
+      // Celui qui a le droit de valider (le comptable) n'attend pas sa propre validation.
+      final seuilV = base.paramInt('seuil_validation_depense');
+      final aValider = seuilV > 0 && montant > seuilV && !s.peut('depenses', 'valider');
       if (!aValider) verifierDisponible(base, treso, montant);
       return Operations.enregistrer(s, type: 'depense', entite: entite, typePiece: 'DEC', donnees: {
         'beneficiaire': beneficiaire.trim(),

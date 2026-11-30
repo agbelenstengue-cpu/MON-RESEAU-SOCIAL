@@ -149,7 +149,9 @@ class Stocks {
       reste -= pris;
     }
     if (reste > 0) {
-      throw RegleMetier('Stock insuffisant pour $produit : ${quantite(b, produit)} disponible(s), $qte demandé(s).');
+      final d = b.valeur('SELECT designation FROM produits WHERE code=?', [produit]) ?? produit;
+      throw RegleMetier('Stock insuffisant pour $d : ${quantite(b, produit)} disponible(s), $qte demandé(s). '
+          'Enregistrez d’abord l’entrée en stock (achat, production ou stock de départ).');
     }
     return r;
   }
@@ -197,7 +199,10 @@ class Stocks {
         for (final l in lignes)
           () {
             final p = produit(b, l.produit);
-            if (p['remede'] != 1) return l;
+            if (p['remede'] != 1) {
+              // Lot facultatif : à défaut, celui du jour de l'entrée.
+              return (l.lot ?? '').trim().isNotEmpty ? l : LigneStock(l.produit, l.quantite, lot: 'L-$jour', peremption: l.peremption, coutUnitaire: l.coutUnitaire);
+            }
             // Remède : seuls les litres reçus comptent ; coût = prix du litre fixé par le comptable.
             return LigneStock(l.produit, l.quantite,
                 lot: (l.lot ?? '').trim().isEmpty ? 'R-$jour' : l.lot,
@@ -205,8 +210,14 @@ class Stocks {
                 coutUnitaire: l.coutUnitaire > 0 ? l.coutUnitaire : p['prix_vente'] as int);
           }(),
       ];
-      if (!['achat', 'don', 'retour'].contains(origine)) throw const RegleMetier('Origine : achat, don ou retour.');
-      if (origine == 'achat' && fournisseur == null) throw const RegleMetier('Choisissez le fournisseur.');
+      if (!['achat', 'don', 'retour', 'initial', 'production'].contains(origine)) {
+        throw const RegleMetier('Origine : achat, don, production, stock de départ ou retour.');
+      }
+      if (origine == 'achat' && fournisseur == null) {
+        // Sans fournisseur précis : « Fournisseur divers », créé au besoin.
+        fournisseur = b.valeur("SELECT id FROM fournisseurs WHERE nom='Fournisseur divers'") as String? ??
+            creerFournisseur(s, nom: 'Fournisseur divers').d<String>('id');
+      }
       if (origine == 'don' && donateur == null) throw const RegleMetier('Choisissez le donateur.');
       if (lignes.isEmpty) throw const RegleMetier('Aucun produit.');
       for (final l in lignes) {
@@ -214,7 +225,7 @@ class Stocks {
         if (p['stock'] != stock) throw RegleMetier('${p['designation']} n’appartient pas à ce stock.');
         if (l.quantite <= 0 || l.coutUnitaire < 0) throw const RegleMetier('Quantité ou coût invalide.');
         if ((l.lot ?? '').trim().isEmpty) throw RegleMetier('Numéro de lot obligatoire pour ${p['designation']}.');
-        if (stock != 'LAB' && p['remede'] != 1 && l.peremption == null) throw RegleMetier('Date de péremption obligatoire pour ${p['designation']}.');
+        if (stock == 'PHM' && l.peremption == null) throw RegleMetier('Date de péremption obligatoire pour ${p['designation']}.');
       }
       final op = Operations.enregistrer(s, type: 'stock_entree', entite: 'CS', typePiece: 'ENT', donnees: {
         'stock': stock,
@@ -277,7 +288,8 @@ class Stocks {
       String mode = Modes.especes,
       String? reference,
       String? motif,
-      String? beneficiaires}) {
+      String? beneficiaires,
+      String? client}) {
     final b = s.base;
     return b.transaction(() {
       final m = magasin(stock);
@@ -335,6 +347,7 @@ class Stocks {
         'tresorerie': type == 'vente' && Modes.encaissables.contains(mode) ? Tresorerie.pourMode(b, 'CS', mode) : null,
         'motif': motif,
         'beneficiaires': beneficiaires,
+        if (type == 'vente') 'client': patient == null ? ((client ?? '').trim().isEmpty ? 'Client divers' : client!.trim()) : null,
         'lignes': details,
         'total': total,
       });

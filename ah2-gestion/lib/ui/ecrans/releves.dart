@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../modules/releves/releves.dart';
 import '../../noyau/outils.dart';
 import '../../pdf/documents.dart';
+import '../../rapports/etats_ventes.dart';
+import '../../rapports/modele.dart';
 import '../etat_app.dart';
 import '../theme.dart';
 import '../widgets/commun.dart';
@@ -21,6 +23,59 @@ class EcranReleves extends StatefulWidget {
 
 class _EcranRelevesState extends State<EcranReleves> {
   DateTime? _date;
+  DateTime? _jourLibre;
+  bool _mensuel = false;
+  String? _service;
+
+  /// Relevé à la demande, jour ou mois, autant de fois qu'on veut.
+  Widget _aLaDemande(BuildContext context) {
+    final b = Etat.de(context).base!;
+    final jour = _jourLibre ?? b.maintenant;
+    final d = dateIso(jour);
+    final periode = _mensuel ? Periode.mois(d) : Periode.jour(d);
+    final services = b.lignes('SELECT code, libelle FROM activites WHERE actif=1 AND EXISTS (SELECT 1 FROM actes_catalogue c WHERE c.activite=activites.code) ORDER BY libelle');
+    return Carte(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Relevé à la demande', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+        const Text('Journalier ou mensuel, pour un service ou pour tout : à afficher, enregistrer ou imprimer autant de fois que vous voulez.'),
+        const SizedBox(height: 10),
+        Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          ChoixPastilles<bool>(options: const [(false, 'Journalier'), (true, 'Mensuel')], valeur: _mensuel, onChanged: (v) => setState(() => _mensuel = v)),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event),
+            label: Text(_mensuel ? 'Mois de ${dateFr(jour).substring(3)}' : dateFr(jour)),
+            onPressed: () async {
+              final x = await showDatePicker(context: context, initialDate: jour, firstDate: DateTime(2020), lastDate: b.maintenant);
+              if (x != null) setState(() => _jourLibre = x);
+            },
+          ),
+          SizedBox(
+            width: 260,
+            child: DropdownButtonFormField<String?>(
+              initialValue: _service,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Service', isDense: true),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Tous les services et produits')),
+                const DropdownMenuItem<String?>(value: '_produits', child: Text('Ventes de produits (miel, remèdes…)')),
+                for (final a in services) DropdownMenuItem<String?>(value: a['code'] as String, child: Text(a['libelle'] as String)),
+              ],
+              onChanged: (v) => setState(() => _service = v),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              final r = EtatsVentes.releve(b, periode,
+                  activite: _service == null || _service == '_produits' ? null : _service, produits: _service == null || _service == '_produits', services: _service != '_produits');
+              afficherPdf(context, () => Documents.rapport(b, r), r.nomFichier);
+            },
+            icon: const Icon(Icons.visibility_outlined),
+            label: const Text('Afficher le relevé'),
+          ),
+        ]),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,10 +86,12 @@ class _EcranRelevesState extends State<EcranReleves> {
     final suivi = Releves.suivi(b);
     final peutGenerer = etat.estCentral && s.peut('releves', 'creer');
     return PageContenu(enfants: [
+      _aLaDemande(context),
+      const SizedBox(height: 16),
       if (peutGenerer)
         Carte(
           child: Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            const Text('Générer les relevés du', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text('Relevés officiels numérotés (à faire signer) du', style: TextStyle(fontWeight: FontWeight.w600)),
             OutlinedButton.icon(
               icon: const Icon(Icons.event),
               label: Text(dateFr(date)),

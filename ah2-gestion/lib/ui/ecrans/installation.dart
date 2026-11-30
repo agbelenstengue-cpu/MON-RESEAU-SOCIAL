@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../../demo/demonstration.dart';
-import '../../main.dart' show enregistrerCodeAppareil, logoParDefaut;
+import '../../main.dart' show enregistrerCodeAppareil, enteteParDefaut, logoParDefaut, miseANiveauCentrale;
 import '../../modules/parametrage/parametrage.dart';
 import '../../noyau/outils.dart';
 import '../../sync/synchronisation.dart';
@@ -29,26 +29,45 @@ class _EcranInstallationState extends State<EcranInstallation> {
   bool _enCours = false;
   String? _erreur;
 
+  final _identifiant = TextEditingController();
+  final _nom = TextEditingController();
+  final _mdp = TextEditingController();
+  final _mdp2 = TextEditingController();
+  bool _voir = false;
+
   Future<void> _installerCentral() async {
     final etat = Etat.lire(context);
-    final code = _code.text.trim().toUpperCase();
     setState(() => _erreur = null);
-    if (!RegExp(r'^[A-Z][A-Z0-9]{1,5}$').hasMatch(code)) return setState(() => _erreur = 'Code appareil invalide (ex. PC1).');
+    final ident = _identifiant.text.trim().toLowerCase();
+    if (!_demo) {
+      if (!RegExp(r'^[a-z0-9._-]{3,30}$').hasMatch(ident)) {
+        return setState(() => _erreur = "Nom d'utilisateur : 3 caractères au moins, lettres et chiffres sans espace (ex. comptable).");
+      }
+      if (_mdp.text.length < 6) return setState(() => _erreur = 'Mot de passe : 6 caractères au moins.');
+      if (_mdp.text != _mdp2.text) return setState(() => _erreur = 'Les deux mots de passe sont différents.');
+    }
     setState(() => _enCours = true);
     try {
-      await enregistrerCodeAppareil(code);
-      etat.reouvrirAvecCode(code);
+      // Le PC central garde un code interne invisible (PC1) pour la numérotation des pièces.
+      await enregistrerCodeAppareil('PC1');
+      etat.reouvrirAvecCode('PC1');
       final logo = await logoParDefaut();
+      final entete = await enteteParDefaut();
       if (_demo) {
         Demo.installerCentral(etat.base!, logo: logo);
         Demo.donneesFictives(etat.base!);
       } else {
-        // Ouverture directe : pas de mot de passe à retenir. Le mot de passe
-        // administrateur est tiré au hasard ; le comptable pourra en définir
-        // un dans Paramétrage s'il active la connexion.
         final r = Random.secure();
-        final mdp = List.generate(24, (_) => 'abcdefghjkmnpqrstuvwxyz23456789'[r.nextInt(31)]).join();
-        Parametrage.installerPcCentral(etat.base!, motDePasseAdmin: mdp, logo: logo);
+        final mdpAdmin = List.generate(24, (_) => 'abcdefghjkmnpqrstuvwxyz23456789'[r.nextInt(31)]).join();
+        Parametrage.installerPcCentral(etat.base!,
+            motDePasseAdmin: mdpAdmin,
+            identifiantComptable: ident,
+            nomComptable: _nom.text.trim(),
+            motDePasseComptable: _mdp.text,
+            connexionRequise: true,
+            logo: logo,
+            entete: entete);
+        await miseANiveauCentrale(etat.base!);
       }
       await etat.demarrerServices();
       etat.rafraichir();
@@ -106,7 +125,7 @@ class _EcranInstallationState extends State<EcranInstallation> {
               const Text("Aucune donnée ne quitte les appareils de la structure : pas d'Internet, pas d'hébergement web."),
               const SizedBox(height: 20),
               ChoixPastilles<String>(
-                options: const [('central', 'Ce PC est le PC central'), ('appareil', 'Cet appareil rejoint la structure')],
+                options: const [('central', 'Installer le logiciel'), ('appareil', 'Relier cet appareil à un PC déjà installé')],
                 valeur: _mode,
                 onChanged: (v) => setState(() {
                   _mode = v;
@@ -114,9 +133,33 @@ class _EcranInstallationState extends State<EcranInstallation> {
                 }),
               ),
               const SizedBox(height: 20),
-              if (_mode != null)
-                TextField(controller: _code, decoration: const InputDecoration(labelText: "Code de l'appareil (PC1, T01…)")),
+              if (_mode == 'appareil')
+                TextField(controller: _code, decoration: const InputDecoration(labelText: 'Code de cet appareil (remis avec la clé, ex. T01)')),
               if (_mode == 'central') ...[
+                if (!_demo) ...[
+                  TextField(
+                    controller: _identifiant,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.none,
+                    decoration: const InputDecoration(labelText: "Nom d'utilisateur (choisi par vous)", hintText: 'ex. comptable'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(controller: _nom, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Votre nom (affiché dans le logiciel)')),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _mdp,
+                    obscureText: !_voir,
+                    decoration: InputDecoration(
+                      labelText: 'Mot de passe (6 caractères au moins)',
+                      suffixIcon: IconButton(icon: Icon(_voir ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _voir = !_voir)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(controller: _mdp2, obscureText: !_voir, decoration: const InputDecoration(labelText: 'Confirmer le mot de passe')),
+                  const SizedBox(height: 4),
+                  const Text('Notez votre mot de passe en lieu sûr : il sera demandé à chaque ouverture.', style: TextStyle(fontSize: 12)),
+                ],
                 const SizedBox(height: 12),
                 SwitchListTile(
                   value: _demo,
@@ -124,9 +167,7 @@ class _EcranInstallationState extends State<EcranInstallation> {
                   title: const Text('Charger les données de démonstration (fictives)'),
                   subtitle: const Text('Pour essayer : on la quitte ensuite depuis le menu du compte (en haut à droite).'),
                 ),
-                const SizedBox(height: 4),
-                const Text('Le logiciel s’ouvre directement sur le compte du comptable, avec tous les menus. Aucun identifiant ni mot de passe '
-                    'n’est demandé ; vous pourrez en exiger un plus tard dans Paramétrage.', style: TextStyle(fontSize: 13)),
+
               ],
               if (_mode == 'appareil') ...[
                 const SizedBox(height: 12),
@@ -151,7 +192,7 @@ class _EcranInstallationState extends State<EcranInstallation> {
                   onPressed: _enCours ? null : (_mode == 'central' ? _installerCentral : _rejoindre),
                   child: _enCours
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                      : Text(_mode == 'central' ? 'Installer le PC central' : 'Rejoindre et synchroniser'),
+                      : Text(_mode == 'central' ? 'Installer' : 'Rejoindre et synchroniser'),
                 ),
             ]),
           ),

@@ -458,7 +458,7 @@ class EcranParametrage extends StatelessWidget {
     const libelles = {
       'plafond_encaisse': 'Plafond d’encaisse (FCFA)',
       'seuil_validation_depense': 'Seuil de validation des dépenses par la direction (FCFA)',
-      'seuil_piece_jointe': 'Pièce jointe obligatoire au-delà de (FCFA)',
+      'seuil_piece_jointe': 'Pièce jointe obligatoire au-delà de (FCFA, 0 = jamais obligatoire)',
       'remise_plafond_pourcent': 'Plafond des remises (%)',
       'peremption_alerte_jours': 'Alerte avant péremption (jours)',
       'baisse_activite_pourcent': 'Seuil de baisse d’activité (%)',

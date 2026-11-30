@@ -245,6 +245,7 @@ class _ActionsDuJour extends StatelessWidget {
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Wrap(spacing: 10, runSpacing: 10, children: [
+        if (s.peut('actes', 'creer')) action(Icons.storefront_outlined, 'Vente (miel, massage…)', () => nav.ouvrir('ventes')),
         if (s.peut('actes', 'creer')) action(Icons.point_of_sale_outlined, 'Encaisser', () => nav.ouvrir('encaissement')),
         if (s.peut('actes', 'creer')) action(Icons.biotech_outlined, 'Examen de laboratoire', () => nav.ouvrir('laboratoire')),
         if (s.peut('depenses', 'creer')) action(Icons.receipt_long_outlined, 'Dépense ou achat', () => nav.ouvrir('depenses')),

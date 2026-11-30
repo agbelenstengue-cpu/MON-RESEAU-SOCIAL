@@ -11,6 +11,7 @@ import '../../pdf/documents.dart';
 import '../etat_app.dart';
 import '../theme.dart';
 import '../widgets/commun.dart';
+import '../widgets/formulaire.dart';
 import '../widgets/pdf_ui.dart';
 import '../widgets/piece_jointe.dart';
 
@@ -44,7 +45,7 @@ class _EcranCaisseState extends State<EcranCaisse> {
     return PageContenu(enfants: [
       Row(children: [
         Expanded(child: ChoixPastilles<String>(
-          options: const [('CS', 'Centre de santé'), ('ONG', 'ONG')],
+          options: const [('CS', 'Medical Center'), ('ONG', 'ONG')],
           valeur: _entite,
           onChanged: (v) => setState(() {
             _entite = v;
@@ -52,6 +53,15 @@ class _EcranCaisseState extends State<EcranCaisse> {
           }),
         )),
       ]),
+      const SizedBox(height: 8),
+      () {
+        final l = Tresorerie.soldeLiaison(b);
+        final caisseCommune = Tresorerie.solde(b, 'CS-CAISSE') + Tresorerie.solde(b, 'ONG-CAISSE');
+        return Text(
+            'Caisse commune (Medical Center + ONG) : ${fcfa(caisseCommune)}'
+            '${l == 0 ? '' : l > 0 ? ' · l’ONG doit ${fcfa(l)} au Medical Center' : ' · le Medical Center doit ${fcfa(-l)} à l’ONG'}',
+            style: TextStyle(color: Theme.of(context).hintColor));
+      }(),
       const SizedBox(height: 16),
       Wrap(spacing: 12, runSpacing: 12, children: [
         for (final t in tresos)
@@ -84,6 +94,10 @@ class _EcranCaisseState extends State<EcranCaisse> {
           FilledButton.icon(onPressed: () => nouvelleDepense(context, entite: _entite), icon: const Icon(Icons.receipt_long), label: const Text('Nouvelle dépense')),
         if (s.peut('caisse', 'creer'))
           OutlinedButton.icon(onPressed: () => _virement(context), icon: const Icon(Icons.swap_horiz), label: const Text('Mouvement interne')),
+        if (s.peut('caisse', 'creer'))
+          OutlinedButton.icon(onPressed: () => _transfert(context), icon: const Icon(Icons.compare_arrows), label: const Text('Transfert Medical Center et ONG')),
+        if (s.peut('caisse', 'creer') && _selection != null)
+          OutlinedButton.icon(onPressed: () => _regulariser(context, _selection!), icon: const Icon(Icons.fact_check_outlined), label: const Text('Ajuster au montant réel')),
         if (s.peut('caisse', 'creer') && _selection != null && Tresorerie.compte(b, _selection!)['type'] == 'caisse')
           OutlinedButton.icon(onPressed: () => _arrete(context, _selection!), icon: const Icon(Icons.calculate_outlined), label: const Text('Arrêté de caisse')),
       ]),
@@ -141,6 +155,39 @@ class _EcranCaisseState extends State<EcranCaisse> {
         ),
       ],
     ]);
+  }
+
+  /// L'argent réellement compté (caisse) ou figurant sur le relevé (banque,
+  /// mobile money) remplace le solde du logiciel ; l'écart est régularisé.
+  void _regulariser(BuildContext context, String treso) {
+    final b = Etat.lire(context).base!;
+    final t = Tresorerie.compte(b, treso);
+    formulaire(context, 'Ajuster « ${t['libelle']} »', [
+      Champ('reel', 'Montant réel ${t['type'] == 'caisse' ? 'compté dans la caisse' : 'sur le relevé'} (FCFA)', nombre: true,
+          aide: 'Solde du logiciel : ${fcfa(Tresorerie.solde(b, treso))}. L’écart est passé automatiquement en régularisation.'),
+      const Champ('motif', 'Observation (facultatif)'),
+    ], (c, v) => reussir(c, () => Tresorerie.regulariser(Etat.lire(c).session!, tresorerie: treso, reel: int.tryParse(v['reel']!) ?? -1, motif: v['motif']!),
+        succes: 'Solde ajusté au montant réel.'));
+  }
+
+  /// Transfert entre la caisse du Medical Center et celle de l'ONG.
+  void _transfert(BuildContext context) {
+    final b = Etat.lire(context).base!;
+    List<(String, String)> comptes(String ent) => [
+          for (final t in b.lignes('SELECT * FROM tresoreries WHERE entite=? AND actif=1 ORDER BY centrale DESC, type, id', [ent]))
+            (t['id'] as String, '${ent == 'CS' ? 'Medical Center' : 'ONG'} : ${t['libelle']}')
+        ];
+    final autre = _entite == 'CS' ? 'ONG' : 'CS';
+    formulaire(context, 'Transfert Medical Center et ONG', [
+      Champ('source', 'De', choix: comptes(_entite)),
+      Champ('destination', 'Vers', choix: comptes(autre)),
+      const Champ('montant', 'Montant (FCFA)', nombre: true),
+      const Champ('motif', 'Motif (ex. salaires de l’ONG)'),
+    ], (c, v) => reussir(
+        c,
+        () => Tresorerie.transfertEntites(Etat.lire(c).session!,
+            source: v['source']!, destination: v['destination']!, montant: int.tryParse(v['montant']!) ?? 0, motif: v['motif']!),
+        succes: 'Transfert enregistré (compte de liaison 4671).'));
   }
 
   void _virement(BuildContext context) {
@@ -337,7 +384,7 @@ void nouvelleDepense(BuildContext context, {String entite = 'CS'}) {
               ),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Obligatoire au-delà de ${fcfa(b.paramInt('seuil_piece_jointe'))}', style: const TextStyle(fontSize: 12)),
+                child: Text(b.paramInt('seuil_piece_jointe') > 0 ? 'Obligatoire au-delà de ${fcfa(b.paramInt('seuil_piece_jointe'))}' : 'Facultative', style: const TextStyle(fontSize: 12)),
               ),
             ]),
           ),
