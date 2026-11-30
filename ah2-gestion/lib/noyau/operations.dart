@@ -113,6 +113,9 @@ abstract class TypeOperation {
   void appliquer(Base base, Operation op);
 
   void annuler(Base base, Operation cible, Operation annulation) {}
+
+  /// Raison qui empêche d'annuler cette opération (null : annulable).
+  String? refusAnnulation(Base base, Operation cible) => null;
 }
 
 class Operations {
@@ -302,6 +305,8 @@ class Operations {
       if (!t.annulable) throw RegleMetier('Une opération « ${t.libelle} » ne peut pas être annulée.');
       if (motif.trim().length < 3) throw const RegleMetier("Le motif d'annulation est obligatoire.");
       if (estAnnulee(base, uuid)) throw const RegleMetier('Cette opération est déjà annulée.');
+      final refus = t.refusAnnulation(base, cible);
+      if (refus != null) throw RegleMetier(refus);
       return enregistrer(s,
           type: 'annulation',
           entite: cible.entite,

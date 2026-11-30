@@ -392,6 +392,14 @@ class _Avance extends TypeOperation {
   @override
   String get libelle => 'Avance sur salaire';
   @override
+  String? refusAnnulation(Base base, Operation cible) {
+    final deja = base.valeur(
+        "SELECT periode FROM bulletins WHERE employe=? AND annule=0 AND periode>=? AND json_extract(detail,'\$.avances')>0 ORDER BY periode LIMIT 1",
+        [cible.d('employe'), cible.dateOp.substring(0, 7)]);
+    return deja == null ? null : 'Cette avance est déjà déduite de la paie de $deja : utilisez d’abord « Annuler et refaire » sur cette paie.';
+  }
+
+  @override
   void appliquer(Base base, Operation op) {
     final m = op.d<int>('montant');
     final treso = op.d<String>('tresorerie');

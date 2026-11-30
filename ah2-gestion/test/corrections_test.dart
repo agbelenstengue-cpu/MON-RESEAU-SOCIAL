@@ -16,6 +16,7 @@ import 'package:ah2_gestion/modules/patients/patients.dart';
 import 'package:ah2_gestion/modules/stocks/stocks.dart';
 import 'package:ah2_gestion/modules/tresorerie/tresorerie.dart';
 import 'package:ah2_gestion/modules/ventes/ventes.dart';
+import 'package:ah2_gestion/noyau/operations.dart';
 import 'package:ah2_gestion/noyau/outils.dart';
 import 'package:ah2_gestion/noyau/session.dart';
 import 'package:ah2_gestion/rapports/catalogue.dart';
@@ -233,6 +234,26 @@ void main() {
     expect(refus.single, contains('déséquilibrée'));
     expect(b.valeur("SELECT date FROM ecritures WHERE libelle LIKE 'Import Sage%P001%'"), '2026-03-15');
     expect(b.valeur("SELECT 1 FROM comptes WHERE entite='CS' AND numero='605100'"), 1);
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('annuler une avance saisie par erreur', () {
+    final env = Environnement(debut: DateTime(2026, 11, 28, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    final e = Paie.enregistrerEmploye(c, nom: 'TEST Avance', entite: 'CS', salaireBase: 50000).d<String>('id');
+    final av = Paie.avance(c, employe: e, montant: 20000);
+    expect(Paie.avancesEnCours(b, e), 20000);
+    Operations.annuler(c, av.uuid, 'Saisie par erreur');
+    expect(Paie.avancesEnCours(b, e), 0);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 0);
+    // Une avance déjà déduite d'une paie : il faut d'abord refaire la paie.
+    final av2 = Paie.avance(c, employe: e, montant: 10000);
+    Paie.calculer(c, entite: 'CS', periode: '2026-11');
+    expect(() => Operations.annuler(c, av2.uuid, 'Erreur'), throwsA(isA<RegleMetier>()));
+    Paie.annulerPaie(c, entite: 'CS', periode: '2026-11');
+    Operations.annuler(c, av2.uuid, 'Erreur');
+    expect(Paie.avancesEnCours(b, e), 0);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }

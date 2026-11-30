@@ -218,6 +218,24 @@ class _EcranPaieState extends State<EcranPaie> {
                     succes: 'Avance enregistrée.'));
               },
             ),
+            for (final a in b.lignes(
+                "SELECT o.uuid, o.piece, o.date_op, o.type, json_extract(o.donnees,'\$.montant') AS montant FROM operations o "
+                "WHERE o.type IN ('avance_salaire','pret_employe') AND json_extract(o.donnees,'\$.employe')=? "
+                'AND o.uuid NOT IN (SELECT uuid_annule FROM annulations) ORDER BY o.seq DESC LIMIT 6',
+                [id]))
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.history),
+                title: Text('${a['type'] == 'avance_salaire' ? 'Avance' : 'Dette'} de ${fcfa(a['montant'] as int)} du ${dateFr(depuisIso(a['date_op'] as String))}'),
+                subtitle: Text('${a['piece'] ?? ''}'),
+                trailing: TextButton(
+                  onPressed: () async {
+                    Navigator.pop(c);
+                    await annulerOperation(context, a['uuid'] as String);
+                  },
+                  child: const Text('Annuler'),
+                ),
+              ),
             ListTile(
               leading: const Icon(Icons.account_balance_outlined),
               title: const Text('Prêt ou dette envers la structure'),
