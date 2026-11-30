@@ -8,6 +8,7 @@ import 'package:ah2_gestion/modules/actes/actes.dart';
 import 'package:ah2_gestion/modules/comptabilite/moteur.dart';
 import 'package:ah2_gestion/modules/depenses/depenses.dart';
 import 'package:ah2_gestion/modules/desintox/desintox.dart';
+import 'package:ah2_gestion/modules/paie/paie.dart';
 import 'package:ah2_gestion/modules/patients/patients.dart';
 import 'package:ah2_gestion/modules/stocks/stocks.dart';
 import 'package:ah2_gestion/modules/tresorerie/tresorerie.dart';
@@ -140,5 +141,47 @@ void main() {
       if (d.filtres.contains(Filtre.patient) || d.filtres.contains(Filtre.employe)) continue;
       expect(() => d.produire(b, p), returnsNormally, reason: d.id);
     }
+  });
+
+  test('version définitive : salariés H2H, dette et sanction, paiement par employé, transfert centre-ONG, régularisation', () {
+    final env = Environnement(debut: DateTime(2026, 11, 28, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    b.transaction(() => b.definirParam('demonstration', '0'));
+    expect(Paie.importerSalariesInitiaux(c), 30);
+    expect(Paie.importerSalariesInitiaux(c), 0, reason: 'une seule fois');
+    expect(Paie.prochainMatricule(b), 'H2H033');
+    final cs = Paie.employes(b, 'CS', actifs: true);
+    expect(cs.first['nom'], 'Rev. Peter NILLONG', reason: 'le responsable en tête');
+    expect(Paie.employes(b, 'ONG').first['nom'], 'NJAPCHA Clément');
+    expect(cs.length, 24);
+    final bango = b.valeur("SELECT id FROM employes WHERE matricule='H2H009'") as String;
+    expect(Paie.detteEnCours(b, bango), 74350);
+    // Un employé passe à l'ONG, son matricule et son entité restent modifiables.
+    final ogidi = b.ligne("SELECT * FROM employes WHERE matricule='H2H008'")!;
+    Paie.enregistrerEmploye(c, id: ogidi['id'] as String, nom: 'OGIDI Martin', entite: 'ONG', salaireBase: 50000, matricule: 'H2H008');
+    expect(b.valeur("SELECT entite FROM employes WHERE matricule='H2H008'"), 'ONG');
+    // Paie de novembre : sanction et retenue sur dette.
+    final tchouka = b.valeur("SELECT id FROM employes WHERE matricule='H2H004'") as String;
+    final op = Paie.calculer(c, entite: 'CS', periode: '2026-11', sanctions: {tchouka: 5000});
+    final bu = {for (final x in op.d<List>('bulletins').cast<Map>()) x['employe']: x};
+    expect(bu[bango]!['net'], 40000);
+    expect(bu[tchouka]!['net'], 65000);
+    expect(Paie.detteEnCours(b, bango), 64350);
+    // Paiement d'un seul employé, en espèces, caisse vide : accepté.
+    Paie.payer(c, entite: 'CS', periode: '2026-11', mode: Modes.especes, employes: [bango]);
+    expect(Paie.netAPayer(b, 'CS', bango), 0);
+    expect(Paie.netAPayer(b, 'CS', tchouka), 65000);
+    expect(() => Paie.annulerPaie(c, entite: 'CS', periode: '2026-11'), throwsA(isA<RegleMetier>()));
+    // Transfert du centre vers l'ONG pour payer les salaires de l'ONG.
+    Tresorerie.transfertEntites(c, source: 'CS-CAISSE', destination: 'ONG-CAISSE', montant: 200000, motif: 'Salaires ONG');
+    expect(Tresorerie.solde(b, 'ONG-CAISSE'), 200000);
+    expect(Tresorerie.soldeLiaison(b), 200000);
+    expect(-Moteur.solde(b, 'ONG', '4671'), 200000);
+    // Régularisation au comptage réel.
+    Tresorerie.regulariser(c, tresorerie: 'CS-CAISSE', reel: 35000, motif: 'Comptage du 28/11');
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 35000);
+    expect(b.param('controle_caisse_depuis'), '2026-11-28');
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }

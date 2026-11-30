@@ -97,18 +97,66 @@ class Tresorerie {
     base.exec(
         'INSERT INTO mouvements_tresorerie(uuid_op, tresorerie, date, horodatage, montant, libelle, piece, reference) VALUES (?,?,?,?,?,?,?,?)',
         [op.uuid, tresorerie, op.dateOp, op.horodatage, montant, libelle, op.piece, reference]);
-    if (montant < 0 && solde(base, tresorerie) < 0) {
+    final depuis = base.param('controle_caisse_depuis', '');
+    if (montant < 0 && depuis.isNotEmpty && op.dateOp.compareTo(depuis) >= 0 && solde(base, tresorerie) < 0) {
       Operations.signalerAnomalie(base, 'solde_negatif', op.uuid,
           'Le solde de « ${compte(base, tresorerie)['libelle']} » est devenu négatif après ${op.piece ?? op.type}.');
     }
   }
 
-  static void verifierDisponible(Base base, String tresorerie, int montant) {
-    final s = solde(base, tresorerie);
-    if (montant > s) {
-      throw RegleMetier('Sortie refusée : ${fcfa(montant)} demandés, solde disponible ${fcfa(s)}.');
-    }
+  /// Aucune sortie n'est bloquée faute d'argent en caisse : les opérations
+  /// passées ont pu être payées avec un argent dont on n'a plus la trace.
+  /// À partir de la date de contrôle (paramètre), un solde négatif est
+  /// signalé au comptable, sans bloquer la saisie.
+  static void verifierDisponible(Base base, String tresorerie, int montant) {}
+
+  /// Comptes de trésorerie dont le solde est négatif (à régulariser).
+  static List<Ligne> soldesNegatifs(Base base) => [
+        for (final t in base.lignes('SELECT * FROM tresoreries WHERE actif=1 ORDER BY entite, id'))
+          if (solde(base, t['id'] as String) < 0) {...t, 'solde': solde(base, t['id'] as String)}
+      ];
+
+  /// Régularisation au comptage réel : l'écart entre le solde du logiciel et
+  /// l'argent réellement compté est passé au compte d'attente 4711.
+  static Operation regulariser(Session s, {required String tresorerie, required int reel, String motif = '', bool demarrerControle = true}) {
+    final base = s.base;
+    return base.transaction(() {
+      if (reel < 0) throw const RegleMetier('Le montant compté ne peut pas être négatif.');
+      final t = compte(base, tresorerie);
+      final date = dateIso(base.maintenant);
+      final theorique = solde(base, tresorerie, jusquau: date);
+      if (reel == theorique) throw RegleMetier('Le solde du logiciel est déjà de ${fcfa(reel)} : rien à régulariser.');
+      final op = Operations.enregistrer(s, type: 'regularisation_tresorerie', entite: t['entite'] as String, typePiece: 'OD', donnees: {
+        'tresorerie': tresorerie,
+        'theorique': theorique,
+        'reel': reel,
+        'ecart': reel - theorique,
+        'motif': motif.trim(),
+      });
+      if (demarrerControle && base.param('controle_caisse_depuis', '').isEmpty) base.definirParam('controle_caisse_depuis', date);
+      return op;
+    });
   }
+
+  /// Transfert d'argent entre le centre de santé et l'ONG (caisse commune) :
+  /// passe par le compte de liaison 4671 des deux côtés.
+  static Operation transfertEntites(Session s, {required String source, required String destination, required int montant, String motif = ''}) {
+    final base = s.base;
+    return base.transaction(() {
+      if (montant <= 0) throw const RegleMetier('Le montant doit être positif.');
+      final src = compte(base, source), dst = compte(base, destination);
+      if (src['entite'] == dst['entite']) throw const RegleMetier('Le transfert va d’une entité à l’autre (centre vers ONG ou ONG vers centre).');
+      return Operations.enregistrer(s, type: 'transfert_entites', entite: src['entite'] as String, typePiece: 'VIR', donnees: {
+        'source': source,
+        'destination': destination,
+        'montant': montant,
+        'motif': motif.trim(),
+      });
+    });
+  }
+
+  /// Ce que l'ONG doit au centre (positif) ou le centre à l'ONG (négatif).
+  static int soldeLiaison(Base base) => Moteur.solde(base, 'CS', '4671');
 
   static void verifierReference(String mode, String? reference) {
     if (Modes.estMomo(mode) && (reference == null || reference.trim().length < 4)) {
@@ -153,7 +201,7 @@ class Tresorerie {
       if (!compteCharge0.startsWith('6') && !compteCharge0.startsWith('2') && !compteCharge0.startsWith('4')) {
         throw const RegleMetier('Imputation invalide : choisissez un compte de charge (classe 6).');
       }
-      if (montant > base.paramInt('seuil_piece_jointe') && fichier == null && (pieceJointe == null || pieceJointe.isEmpty)) {
+      if (base.paramInt('seuil_piece_jointe') > 0 && montant > base.paramInt('seuil_piece_jointe') && fichier == null && (pieceJointe == null || pieceJointe.isEmpty)) {
         throw RegleMetier('Pièce jointe obligatoire au-delà de ${fcfa(base.paramInt('seuil_piece_jointe'))}.');
       }
       final treso = tresorerie ?? caisseDe(base, entite);
@@ -278,6 +326,8 @@ class Tresorerie {
     Operations.declarer(_ValidationDepense());
     Operations.declarer(_Virement());
     Operations.declarer(_Arrete());
+    Operations.declarer(_Regularisation());
+    Operations.declarer(_TransfertEntites());
   }
 }
 
@@ -402,5 +452,52 @@ class _Arrete extends TypeOperation {
           libelle: '${ecart < 0 ? 'Manquant' : 'Excédent'} de caisse : ${op.d('motif_ecart')}');
       Tresorerie.mouvement(base, op, caisse, ecart, 'Écart d’arrêté de caisse');
     }
+  }
+}
+
+
+class _Regularisation extends TypeOperation {
+  @override
+  String get type => 'regularisation_tresorerie';
+  @override
+  String get module => 'caisse';
+  @override
+  String get libelle => 'Régularisation de trésorerie';
+
+  @override
+  void appliquer(Base base, Operation op) {
+    final t = op.d<String>('tresorerie');
+    final ecart = op.d<int>('ecart');
+    final lib = 'Régularisation au comptage réel${(op.d<String?>('motif') ?? '').isEmpty ? '' : ' : ${op.d('motif')}'}';
+    base.exec('INSERT INTO regularisations(uuid_op, tresorerie, date, theorique, reel, ecart, motif) VALUES (?,?,?,?,?,?,?)',
+        [op.uuid, t, op.dateOp, op.d('theorique'), op.d('reel'), ecart, op.d('motif') ?? '']);
+    Moteur.generer(base, op, ecart > 0 ? 'regularisation_entree' : 'regularisation_sortie',
+        total: ecart.abs(), variables: Tresorerie.variables(base, t), libelle: lib, activite: null);
+    Tresorerie.mouvement(base, op, t, ecart, lib);
+  }
+
+  @override
+  void annuler(Base base, Operation cible, Operation annulation) => base.exec('DELETE FROM regularisations WHERE uuid_op=?', [cible.uuid]);
+}
+
+class _TransfertEntites extends TypeOperation {
+  @override
+  String get type => 'transfert_entites';
+  @override
+  String get module => 'caisse';
+  @override
+  String get libelle => 'Transfert entre le centre et l’ONG';
+
+  @override
+  void appliquer(Base base, Operation op) {
+    final src = op.d<String>('source'), dst = op.d<String>('destination');
+    final m = op.d<int>('montant');
+    final es = Tresorerie.compte(base, src)['entite'] as String, ed = Tresorerie.compte(base, dst)['entite'] as String;
+    final lib = '${es == 'CS' ? 'Medical Center' : 'ONG'} vers ${ed == 'CS' ? 'Medical Center' : 'ONG'}'
+        '${(op.d<String?>('motif') ?? '').isEmpty ? '' : ' : ${op.d('motif')}'}';
+    Moteur.generer(base, op, 'liaison_sortie', total: m, variables: Tresorerie.variables(base, src), libelle: 'Transfert $lib', activite: null, entite: es);
+    Moteur.generer(base, op, 'liaison_entree', total: m, variables: Tresorerie.variables(base, dst), libelle: 'Transfert $lib', activite: null, entite: ed);
+    Tresorerie.mouvement(base, op, src, -m, 'Transfert $lib');
+    Tresorerie.mouvement(base, op, dst, m, 'Transfert $lib');
   }
 }

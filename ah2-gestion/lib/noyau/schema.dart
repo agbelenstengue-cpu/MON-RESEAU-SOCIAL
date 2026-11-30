@@ -11,7 +11,7 @@ library;
 
 /// Version du schéma. Une mise à jour du logiciel n'efface jamais rien :
 /// chaque nouvelle version ajoute des tables ou des colonnes (voir [migrations]).
-const int versionSchema = 3;
+const int versionSchema = 4;
 
 const String schemaSql = r'''
 -- ============================== PARAMÉTRAGE ==============================
@@ -732,6 +732,27 @@ CREATE TABLE comptes_rendus (
   date TEXT PRIMARY KEY,
   observations TEXT NOT NULL,
   uuid_op TEXT NOT NULL
+) STRICT;
+""",
+  4: r"""
+-- ---------- Paie : CNI, responsable en tête, retenue mensuelle sur dette
+ALTER TABLE employes ADD COLUMN cni TEXT NOT NULL DEFAULT '';
+ALTER TABLE employes ADD COLUMN responsable INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE employes ADD COLUMN retenue_mensuelle INTEGER NOT NULL DEFAULT 0;
+
+-- ---------- Plus de blocage par pièce jointe ; cotisations à 0 tant que la structure ne déclare pas
+UPDATE parametres SET valeur='0' WHERE cle='seuil_piece_jointe' AND valeur='25000';
+UPDATE rubriques_paie SET taux=0;
+
+-- ---------- Régularisations de trésorerie (comptage réel)
+CREATE TABLE regularisations (
+  uuid_op TEXT PRIMARY KEY,
+  tresorerie TEXT NOT NULL,
+  date TEXT NOT NULL,
+  theorique INTEGER NOT NULL,
+  reel INTEGER NOT NULL,
+  ecart INTEGER NOT NULL,
+  motif TEXT NOT NULL DEFAULT ''
 ) STRICT;
 """,
 };

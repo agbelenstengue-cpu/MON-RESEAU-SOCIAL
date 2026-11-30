@@ -153,7 +153,7 @@ void main() {
       LigneSaisie('5211', debit: 1000000),
       LigneSaisie('1011', credit: 1000000),
     ]);
-    expect(Tresorerie.solde(b, 'CS-BQ'), 0, reason: 'la saisie comptable ne crée pas de mouvement de trésorerie');
+    expect(Tresorerie.solde(b, 'CS-BQ'), 1000000, reason: 'une écriture sur un compte de banque met à jour son solde');
     expect(Moteur.solde(b, 'CS', '5211'), 1000000);
     // Une recette en 2025, puis clôture de l'exercice 2025.
     Actes.enregistrer(c, activite: 'LAB', actes: const [DemandeActe('LAB-NFS')], mode: Modes.especes);
@@ -166,11 +166,10 @@ void main() {
     expect(() => Comptabilite.cloturerExercice(c, entite: 'CS', annee: 2025), throwsA(isA<RegleMetier>()));
     // Rapprochement bancaire.
     Tresorerie.virement(c, source: 'CS-CAISSE', destination: 'CS-BQ', montant: 3000, reference: 'BORD-1');
-    Comptabilite.saisirReleveBancaire(c, tresorerie: 'CS-BQ', date: '2026-01-05', solde: 0);
+    Comptabilite.saisirReleveBancaire(c, tresorerie: 'CS-BQ', date: '2026-01-05', solde: 1003000);
     var r = EtatsComptables.rapprochement(b, 'CS-BQ', '2026-01-05');
-    expect(r.sections.first.lignes.length, 1);
-    final m = Comptabilite.mouvementsAvecCle(b, 'CS-BQ').single;
-    Comptabilite.pointer(c, entite: 'CS', mouvements: [m['cle'] as String]);
+    expect(r.sections.first.lignes.length, 2, reason: "solde d'ouverture et virement");
+    Comptabilite.pointer(c, entite: 'CS', mouvements: [for (final m in Comptabilite.mouvementsAvecCle(b, 'CS-BQ')) m['cle'] as String]);
     r = EtatsComptables.rapprochement(b, 'CS-BQ', '2026-01-05');
     expect(r.sections.first.lignes, isEmpty);
     // Lettrage d'une créance réglée.

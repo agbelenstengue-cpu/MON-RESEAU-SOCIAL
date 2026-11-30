@@ -38,7 +38,11 @@ class Parametrage {
     String nomAdmin = 'Administrateur',
     String nomAppareil = 'PC central',
     String nomComptable = 'Comptable',
+    String identifiantComptable = 'comptable',
+    String? motDePasseComptable,
+    bool connexionRequise = false,
     Uint8List? logo,
+    Uint8List? entete,
   }) {
     if (base.entier('SELECT COUNT(*) FROM entites') > 0) {
       throw const RegleMetier('La base est déjà installée.');
@@ -109,12 +113,21 @@ class Parametrage {
         verifierImage(logo);
         base.exec('UPDATE entites SET logo=?', [logo]);
       }
+      if (entete != null) {
+        verifierImage(entete);
+        // Une seule entête pour toute l'entreprise (Medical Center et ONG).
+        base.exec('UPDATE entites SET entete=?', [entete]);
+      }
       base.exec("INSERT INTO appareils(code, nom, type, central, cle_sync) VALUES (?,?,'pc',1,?)",
           [base.appareil, nomAppareil, _cleAleatoire()]);
       _insererUtilisateur(base, identifiantAdmin, nomAdmin, 'admin', motDePasseAdmin, null, null);
       // Compte du comptable et gestionnaire : le logiciel s'ouvre directement dessus.
-      final comptable = _insererUtilisateur(base, 'comptable', nomComptable, 'comptable', motDePasseAdmin, null, null);
-      base.definirParam('utilisateur_par_defaut', comptable);
+      final ident = identifiantComptable.trim().toLowerCase();
+      if (ident.isEmpty || ident == identifiantAdmin) throw const RegleMetier("Choisissez un nom d'utilisateur.");
+      _insererUtilisateur(base, ident, nomComptable.trim().isEmpty ? ident : nomComptable.trim(), 'comptable',
+          motDePasseComptable ?? motDePasseAdmin, null, null);
+      base.definirParam('utilisateur_par_defaut', ident);
+      base.definirParam('connexion_requise', connexionRequise ? '1' : '0');
       base.exec("INSERT INTO etat_sync(cle, valeur) VALUES ('installe_le', ?)", [base.maintenant.toIso8601String()]);
       completerReferentiels(base);
       Audit.tracer(base, utilisateur: 'installation', action: 'installation', objet: 'PC central ${base.appareil}');

@@ -40,6 +40,8 @@ const _communs = [
   CompteDefaut('8221', 'Produits des cessions d’immobilisations'),
   CompteDefaut('4011', 'Fournisseurs'),
   CompteDefaut('4221', 'Personnel, rémunérations dues'),
+  CompteDefaut('4212', 'Personnel, prêts et dettes envers la structure'),
+  CompteDefaut('4711', 'Compte d’attente (reprise des soldes et régularisations)'),
   CompteDefaut('4311', 'Sécurité sociale (CNPS)'),
   CompteDefaut('4471', 'État, impôts retenus à la source'),
   CompteDefaut('5211', 'Banque, compte courant'),
@@ -165,6 +167,20 @@ const programmesDefaut = [
 
 /// Schémas d'écritures : [type, ordre, sens, compte, montant, répétition, journal, libellé]
 const _schemasCommuns = [
+  ['pret_employe', 1, 'D', '4212', 'total', 'unique', '{journal_tresorerie}', 'Prêt au personnel'],
+  ['pret_employe', 2, 'C', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Prêt au personnel'],
+  ['reprise_dette_employe', 1, 'D', '4212', 'total', 'unique', 'OD', 'Reprise de la dette d’un employé'],
+  ['reprise_dette_employe', 2, 'C', '4711', 'total', 'unique', 'OD', 'Reprise de la dette d’un employé'],
+  ['paie_dette', 1, 'D', '4221', 'total', 'unique', 'PA', 'Retenue sur dette de l’employé'],
+  ['paie_dette', 2, 'C', '4212', 'total', 'unique', 'PA', 'Retenue sur dette de l’employé'],
+  ['regularisation_entree', 1, 'D', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Régularisation de trésorerie'],
+  ['regularisation_entree', 2, 'C', '4711', 'total', 'unique', '{journal_tresorerie}', 'Régularisation de trésorerie'],
+  ['regularisation_sortie', 1, 'D', '4711', 'total', 'unique', '{journal_tresorerie}', 'Régularisation de trésorerie'],
+  ['regularisation_sortie', 2, 'C', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Régularisation de trésorerie'],
+  ['liaison_sortie', 1, 'D', '4671', 'total', 'unique', '{journal_tresorerie}', 'Transfert entre le centre et l’ONG'],
+  ['liaison_sortie', 2, 'C', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Transfert entre le centre et l’ONG'],
+  ['liaison_entree', 1, 'D', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Transfert entre le centre et l’ONG'],
+  ['liaison_entree', 2, 'C', '4671', 'total', 'unique', '{journal_tresorerie}', 'Transfert entre le centre et l’ONG'],
   ['depense', 1, 'D', '{charge}', 'total', 'unique', '{journal_tresorerie}', 'Dépense'],
   ['depense', 2, 'C', '{tresorerie}', 'total', 'unique', '{journal_tresorerie}', 'Dépense'],
   ['virement_sortie', 1, 'D', '5851', 'total', 'unique', '{journal_source}', 'Virement interne'],
@@ -352,7 +368,7 @@ Map<String, Map<String, List<String>>> droitsDefaut() {
 const parametresDefaut = {
   'plafond_encaisse': '500000',
   'seuil_validation_depense': '100000',
-  'seuil_piece_jointe': '25000',
+  'seuil_piece_jointe': '0',
   'stock_minimum_defaut': '10',
   'peremption_alerte_jours': '60',
   'baisse_activite_pourcent': '20',
@@ -374,6 +390,7 @@ const parametresDefaut = {
   'cle_repartition': 'chiffre_affaires',
   // Ouverture directe sans identifiant (1 = demander la connexion).
   'connexion_requise': '0',
+  'controle_caisse_depuis': '',
   'remede_litres_par_patient': '1',
   'sortie_stock_minimum_jours': '0',
   // Billets et pièces FCFA (billetage).
@@ -384,14 +401,14 @@ const parametresDefaut = {
 /// datés et modifiables ; aucun n'est codé dans les calculs.
 /// [code, libellé, nature, organisme, taux pour dix mille, plafond]
 const rubriquesPaieDefaut = [
-  ['CNPS_PV_SAL', 'CNPS pension vieillesse (part salariale)', 'retenue_salariale', 'CNPS', 420, 750000],
-  ['CFC_SAL', 'Crédit foncier (part salariale)', 'retenue_salariale', 'ETAT', 100, 0],
+  ['CNPS_PV_SAL', 'CNPS pension vieillesse (part salariale)', 'retenue_salariale', 'CNPS', 0, 750000],
+  ['CFC_SAL', 'Crédit foncier (part salariale)', 'retenue_salariale', 'ETAT', 0, 0],
   ['IRPP', 'IRPP (à paramétrer selon le barème)', 'retenue_salariale', 'ETAT', 0, 0],
-  ['CNPS_PV_PAT', 'CNPS pension vieillesse (part patronale)', 'charge_patronale', 'CNPS', 420, 750000],
-  ['CNPS_PF', 'CNPS prestations familiales', 'charge_patronale', 'CNPS', 700, 750000],
-  ['CNPS_AT', 'CNPS accidents du travail', 'charge_patronale', 'CNPS', 175, 750000],
-  ['CFC_PAT', 'Crédit foncier (part patronale)', 'charge_patronale', 'ETAT', 150, 0],
-  ['FNE', 'Fonds national de l’emploi', 'charge_patronale', 'ETAT', 100, 0],
+  ['CNPS_PV_PAT', 'CNPS pension vieillesse (part patronale)', 'charge_patronale', 'CNPS', 0, 750000],
+  ['CNPS_PF', 'CNPS prestations familiales', 'charge_patronale', 'CNPS', 0, 750000],
+  ['CNPS_AT', 'CNPS accidents du travail', 'charge_patronale', 'CNPS', 0, 750000],
+  ['CFC_PAT', 'Crédit foncier (part patronale)', 'charge_patronale', 'ETAT', 0, 0],
+  ['FNE', 'Fonds national de l’emploi', 'charge_patronale', 'ETAT', 0, 0],
 ];
 
 /// [code, libellé, compte d'immobilisation, compte d'amortissement, durée en mois]

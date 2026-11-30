@@ -122,8 +122,19 @@ class _Manuelle extends TypeOperation {
   @override
   String get libelle => 'Écriture manuelle';
   @override
-  void appliquer(Base base, Operation op) => Moteur.ecrireLibre(base, op,
-      entite: op.entite, journal: op.d('journal'), libelle: op.d('libelle'), lignes: op.d<List>('lignes').cast<Map>());
+  void appliquer(Base base, Operation op) {
+    final lignes = op.d<List>('lignes').cast<Map>();
+    Moteur.ecrireLibre(base, op, entite: op.entite, journal: op.d('journal'), libelle: op.d('libelle'), lignes: lignes);
+    // Une écriture sur un compte de caisse, de banque ou de mobile money met
+    // aussi à jour le solde de ce compte (soldes de départ, régularisations).
+    for (final l in lignes) {
+      final t = base.valeur('SELECT id FROM tresoreries WHERE entite=? AND compte=? AND actif=1 ORDER BY centrale DESC, id LIMIT 1',
+          [op.entite, l['compte']]) as String?;
+      if (t == null) continue;
+      final m = ((l['debit'] as int?) ?? 0) - ((l['credit'] as int?) ?? 0);
+      if (m != 0) Tresorerie.mouvement(base, op, t, m, op.d<String>('libelle'));
+    }
+  }
 }
 
 class _ClotureExercice extends TypeOperation {

@@ -217,8 +217,11 @@ void main() {
       final b = env.central;
       int somme() => b.entier("SELECT SUM(montant) FROM mouvements_tresorerie WHERE tresorerie='CS-CAISSE'");
       expect(Tresorerie.solde(b, 'CS-CAISSE'), 15000);
-      expect(() => Tresorerie.depense(s, entite: 'CS', beneficiaire: 'X', motif: 'Y', compteCharge: '6055', activite: 'ADM_CS', montant: 20000),
-          throwsA(isA<RegleMetier>().having((e) => e.message, 'm', contains('solde disponible'))));
+      // Plus de blocage : une sortie supérieure au solde est acceptée (reprise de l'historique) ;
+      // la régularisation au comptage réel remet le solde d'aplomb.
+      final trop = Tresorerie.depense(s, entite: 'CS', beneficiaire: 'X', motif: 'Y', compteCharge: '6055', activite: 'ADM_CS', montant: 20000);
+      expect(Tresorerie.solde(b, 'CS-CAISSE'), -5000);
+      Operations.annuler(env.sessionCentrale('comptable'), trop.uuid, 'Essai');
       Tresorerie.depense(s, entite: 'CS', beneficiaire: 'Librairie', motif: 'Cahiers', compteCharge: '6055', activite: 'ADM_CS', montant: 4000);
       expect(Tresorerie.solde(b, 'CS-CAISSE'), 11000);
       // Au-delà du seuil (100 000) : en attente, aucune sortie tant que la direction n'a pas validé.

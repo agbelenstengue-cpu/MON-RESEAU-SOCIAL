@@ -21,6 +21,14 @@ void main() {
     final env = Environnement(debut: DateTime(2026, 6, 25, 9));
     final c = env.sessionCentrale('comptable');
     final b = env.central;
+    // Taux à 0 par défaut (pas de déclaration) : on rétablit ceux de la CNPS et du crédit foncier.
+    for (final (code, lib, nat, org, taux) in const [
+      ('CNPS_PV_SAL', 'CNPS pension vieillesse (part salariale)', 'retenue_salariale', 'CNPS', 420),
+      ('CFC_SAL', 'Crédit foncier (part salariale)', 'retenue_salariale', 'ETAT', 100),
+      ('CNPS_PV_PAT', 'CNPS pension vieillesse (part patronale)', 'charge_patronale', 'CNPS', 420),
+    ]) {
+      Paie.enregistrerRubrique(c, code: code, libelle: lib, nature: nat, organisme: org, taux: taux, plafond: org == 'CNPS' ? 750000 : 0, depuis: '2026-01-01');
+    }
     final inf = Paie.enregistrerEmploye(c, nom: 'NGO Marie', entite: 'CS', poste: 'Infirmière', salaireBase: 200000, primes: 25000, cnps: '123456').d<String>('id');
     final med = Paie.enregistrerEmploye(c, nom: 'ABENA Paul', entite: 'CS', poste: 'Médecin', salaireBase: 900000).d<String>('id');
     final ben = Paie.enregistrerEmploye(c, nom: 'TCHOUPO', entite: 'CS', statut: 'benevole', salaireBase: 30000).d<String>('id');
