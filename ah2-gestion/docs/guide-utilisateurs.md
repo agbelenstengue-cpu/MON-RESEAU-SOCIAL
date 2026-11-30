@@ -11,6 +11,17 @@ Sur tous les écrans :
 - sur téléphone, la barre du bas donne **Accueil, Encaisser, Labo, Dépenses** et **Plus** pour le reste ;
 - chaque document (reçu, rapport, état) s'**affiche** dans le logiciel, puis s'**enregistre** (Téléchargements ou autre dossier), se **partage** (WhatsApp, e-mail) ou s'**imprime**. Une copie reste dans **Mes documents**.
 
+## Nouveautés de la version 1.0
+
+- **Installation** : votre nom d'utilisateur et votre mot de passe, choisis par vous ; plus de code « PC1 ».
+- **Entête de l'entreprise** sur tous les documents (Medical Center et ONG).
+- **Personnel et paie** : le personnel est enregistré d'office avec les matricules H2H ; le responsable en tête (Rev. Peter NILLONG pour le Medical Center, NJAPCHA Clément pour l'ONG). Chaque salarié peut passer du Medical Center à l'ONG, et tout est modifiable (nom, matricule, salaire, CNI). Calcul du mois avec **sanctions** et **retenue sur dette** ; **État des salaires** au format « Personnel Salaries statement » ; paiement de chacun ou de tous, avec le moyen de paiement ; « Annuler et refaire » tant que rien n'est payé. Cotisations à 0 %.
+- **Caisse** : plus aucun blocage faute d'argent en caisse. « **Ajuster au montant réel** » : vous comptez la caisse (ou lisez le relevé), le logiciel régularise l'écart et le contrôle commence à partir de ce jour. « **Transfert Medical Center et ONG** » pour la caisse commune (compte de liaison 4671).
+- **Ventes de produits et services** : miel (bouteille d'un litre), remèdes, produits traditionnels et services (massages…) dans la même vente ; le stock diminue et l'argent entre en caisse, banque ou mobile money. Ajout de produits et des prix, entrée en stock (achat, production, stock de départ), **fiche de stock**, **relevé des ventes** du jour ou du mois.
+- **Relevés à la demande**, journaliers ou mensuels, autant de fois que voulu (Relevés journaliers).
+- **Import depuis Sage** (Comptabilité › Écritures) : fichier texte ou CSV exporté de Sage ; aperçu, puis import à la date de chaque écriture.
+- **Pièce jointe facultative** pour les dépenses.
+
 ## Gestes du quotidien
 
 - **Laboratoire** : *Nouvel examen* : client divers (nom facultatif) ou patient enregistré, cocher les examens, mode de paiement, *À réaliser* ou *Déjà réalisé*. *Examens du jour* : suivi demandé, réalisé, résultat remis (flèche). *Liste et prix des examens* : ajouter, renommer, changer le prix (à partir d'aujourd'hui, le passé ne change pas), retirer. *Réactifs* : réception et réactifs utilisés.

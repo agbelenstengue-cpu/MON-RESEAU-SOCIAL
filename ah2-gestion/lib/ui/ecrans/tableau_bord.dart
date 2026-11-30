@@ -11,6 +11,9 @@ import '../widgets/commun.dart';
 import '../../rapports/etats_phase3.dart';
 import '../../modules/depenses/depenses.dart';
 import '../../modules/stocks/stocks.dart';
+import '../../modules/tresorerie/tresorerie.dart';
+import '../../rapports/etats_ventes.dart';
+import '../../rapports/modele.dart';
 import 'assistants.dart';
 import 'coquille.dart';
 import 'depenses_ecran.dart';
@@ -40,6 +43,8 @@ class EcranTableauBord extends StatelessWidget {
       const SizedBox(height: 16),
       const CarteMiseEnRoute(),
       const _ActionsDuJour(),
+      const SizedBox(height: 16),
+      const _Suivi(),
       const SizedBox(height: 16),
       GridView.count(
         crossAxisCount: larg >= 1100 ? 4 : (larg >= 600 ? 2 : 2),
@@ -114,7 +119,7 @@ class EcranTableauBord extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   title: Text('${c['libelle']}'),
-                  subtitle: Text(c['entite'] == 'CS' ? 'Centre de santé' : 'ONG'),
+                  subtitle: Text(c['entite'] == 'CS' ? 'Medical Center' : 'ONG'),
                   trailing: Text(fcfa(c['solde'] as int), style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
             ]),
@@ -146,7 +151,7 @@ class EcranTableauBord extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(ent == 'CS' ? 'Centre de santé' : 'ONG', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(ent == 'CS' ? 'Medical Center' : 'ONG', style: const TextStyle(fontWeight: FontWeight.bold)),
                       Text('Trésorerie prévue : ${fcfa(p30['solde_previsionnel'] as int)} à 30 jours, ${fcfa(p90['solde_previsionnel'] as int)} à 90 jours'),
                       Text('Résultat projeté fin d’exercice : ${fcfa(r['projete']!)}'),
                     ]),
@@ -278,5 +283,57 @@ class _ActionsDuJour extends StatelessWidget {
         ),
       ],
     ]);
+  }
+}
+
+
+/// Ce qu'il faut suivre aujourd'hui : ventes, caisse commune, paie du mois,
+/// stocks à réapprovisionner, soldes à régulariser.
+class _Suivi extends StatelessWidget {
+  const _Suivi();
+  @override
+  Widget build(BuildContext context) {
+    final etat = Etat.de(context);
+    final b = etat.base!;
+    final nav = Navigation.de(context);
+    final jour = dateIso(b.maintenant);
+    final ventes = EtatsVentes.releve(b, Periode.jour(jour));
+    final mois = jour.substring(0, 7);
+    String paie(String ent) {
+      final calculee = b.valeur('SELECT 1 FROM bulletins x JOIN employes e ON e.id=x.employe WHERE e.entite=? AND x.periode=? AND x.annule=0', [ent, mois]) != null;
+      if (!calculee) return 'non calculée';
+      final reste = totauxPaie(b, ent, mois)['reste_a_payer']!;
+      return reste == 0 ? 'payée' : 'reste ${fcfa(reste)}';
+    }
+
+    final liaison = Tresorerie.soldeLiaison(b);
+    final negatifs = Tresorerie.soldesNegatifs(b);
+    final faibles = b.entier('SELECT COUNT(*) FROM produits p WHERE p.actif=1 AND p.stock_minimum>0 AND '
+        '(SELECT COALESCE(SUM(quantite),0) FROM mouvements_stock m WHERE m.produit=p.code AND m.annule=0) <= p.stock_minimum');
+    Widget ligne(IconData i, String t, String v, String dest, {Color? couleur}) => ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(i, color: couleur ?? Couleurs.primaire),
+          title: Text(t),
+          trailing: Text(v, style: TextStyle(fontWeight: FontWeight.w700, color: couleur)),
+          onTap: () => nav.ouvrir(dest),
+        );
+    return Carte(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const TitreSection('À suivre aujourd’hui'),
+        const SizedBox(height: 4),
+        ligne(Icons.storefront_outlined, 'Ventes du jour (produits et services)', '${ventes.synthese[0].$2} · ${ventes.synthese[1].$2}', 'ventes'),
+        ligne(Icons.account_balance_wallet_outlined, 'Caisse commune (Medical Center + ONG)',
+            fcfa(Tresorerie.solde(b, 'CS-CAISSE') + Tresorerie.solde(b, 'ONG-CAISSE')), 'caisse'),
+        if (liaison != 0)
+          ligne(Icons.compare_arrows, liaison > 0 ? 'L’ONG doit au Medical Center' : 'Le Medical Center doit à l’ONG', fcfa(liaison.abs()), 'caisse'),
+        ligne(Icons.badge_outlined, 'Paie du mois : Medical Center', paie('CS'), 'paie'),
+        ligne(Icons.badge_outlined, 'Paie du mois : ONG', paie('ONG'), 'paie'),
+        if (faibles > 0) ligne(Icons.inventory_2_outlined, 'Produits à réapprovisionner', '$faibles', 'stocks', couleur: Couleurs.stable),
+        for (final n in negatifs)
+          ligne(Icons.warning_amber_outlined, '${n['libelle']} (${n['entite'] == 'CS' ? 'Medical Center' : 'ONG'}) : solde négatif, à ajuster',
+              fcfa(n['solde'] as int), 'caisse', couleur: Couleurs.baisse),
+      ]),
+    );
   }
 }

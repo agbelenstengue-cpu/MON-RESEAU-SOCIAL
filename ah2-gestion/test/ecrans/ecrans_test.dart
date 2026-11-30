@@ -59,6 +59,7 @@ void main() {
           if (bas.evaluate().isEmpty) {
             await t.tap(find.text('Plus'));
             await t.pumpAndSettle();
+            await t.scrollUntilVisible(find.text(d.libelle).last, 80, scrollable: find.byType(Scrollable).last);
             await t.tap(find.text(d.libelle).last);
           } else {
             await t.tap(bas.first);

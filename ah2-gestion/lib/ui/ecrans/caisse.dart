@@ -347,7 +347,7 @@ void nouvelleDepense(BuildContext context, {String entite = 'CS'}) {
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               ChoixPastilles<String>(
-                options: const [('CS', 'Centre de santé'), ('ONG', 'ONG')],
+                options: const [('CS', 'Medical Center'), ('ONG', 'ONG')],
                 valeur: ent,
                 onChanged: (v) => maj(() {
                   ent = v;

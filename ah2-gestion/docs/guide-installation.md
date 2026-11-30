@@ -20,7 +20,7 @@ Les échanges sont **chiffrés** (AES-256) avec une clé propre à chaque appare
 
 1. Lancez l'installateur `AH2-Gestion-Setup.exe` (voir la section 8 pour le produire).
 2. Au premier démarrage, choisissez **« Ce PC est le PC central »** et gardez le code `PC1`.
-3. Cliquez sur **Installer le PC central**. Aucun mot de passe n'est demandé : le logiciel s'ouvre directement sur le compte du **comptable**, avec tous les menus et les listes de base déjà remplies (examens, natures de dépenses, programmes, remèdes AE et SE).
+3. Choisissez **Installer le logiciel**, puis indiquez **votre nom d'utilisateur, votre nom et votre mot de passe** (choisis par vous, à noter en lieu sûr). Cliquez sur **Installer**. Le logiciel s'ouvre avec tous les menus, l'entête de l'entreprise, les listes de base (examens, natures de dépenses, programmes, remèdes AE et SE, miel) et le personnel déjà enregistré (matricules H2H).
    - Pour un essai, cochez plutôt « données de démonstration ». On en sort par le menu du compte (en haut à droite) › **Quitter la démonstration** : les données fictives sont effacées et l'installation réelle peut commencer.
    - Pour exiger un identifiant et un mot de passe plus tard : **Paramétrage › Seuils et paramètres › Demander un identifiant et un mot de passe à l'ouverture**.
 4. Suivez la carte **Mise en route** de l'accueil, puis dans **Paramétrage** :

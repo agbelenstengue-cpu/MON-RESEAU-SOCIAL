@@ -2,9 +2,11 @@
 /// synchronisation, journal d'audit.
 library;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../modules/cloture/cloture.dart';
+import '../../modules/comptabilite/import_sage.dart';
 import '../../modules/comptabilite/moteur.dart';
 import '../../noyau/audit.dart';
 import '../../noyau/operations.dart';
@@ -47,7 +49,7 @@ class _EcranComptabiliteState extends State<EcranComptabilite> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Row(children: [
             Expanded(child: ChoixPastilles<String>(
-              options: const [('CS', 'Centre de santé · SYSCOHADA'), ('ONG', 'ONG · SYCEBNL')],
+              options: const [('CS', 'Medical Center · SYSCOHADA'), ('ONG', 'ONG · SYCEBNL')],
               valeur: _entite,
               onChanged: (v) => setState(() => _entite = v),
             )),
@@ -65,6 +67,12 @@ class _EcranComptabiliteState extends State<EcranComptabilite> {
     final deseq = Moteur.ecrituresDesequilibrees(b);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Wrap(spacing: 8, runSpacing: 8, children: [
+        if (Etat.de(context).session!.role == 'comptable')
+          FilledButton.icon(
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('Importer depuis Sage'),
+            onPressed: () => importerSage(context, _entite),
+          ),
         OutlinedButton.icon(
           icon: const Icon(Icons.upload_file_outlined),
           label: const Text('Export Sage du mois'),
@@ -257,3 +265,84 @@ class _EcranComptabiliteState extends State<EcranComptabilite> {
   }
 }
 
+
+
+/// Import d'un fichier d'écritures exporté de Sage : aperçu, puis import.
+Future<void> importerSage(BuildContext context, String entiteDefaut) async {
+  final f = await openFile(acceptedTypeGroups: const [
+    XTypeGroup(label: 'Export Sage (txt, csv)', extensions: ['txt', 'csv', 'TXT', 'CSV', 'prn']),
+  ]);
+  if (f == null || !context.mounted) return;
+  final lecture = ImportSage.lire(await f.readAsBytes());
+  if (!context.mounted) return;
+  var entite = entiteDefaut;
+  var creer = true;
+  final deseq = lecture.desequilibrees();
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, maj) => AlertDialog(
+          title: const Text('Importer depuis Sage'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${f.name} : ${lecture.lignes.length} ligne(s), ${lecture.ecritures.length} écriture(s).',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (lecture.lignes.isNotEmpty)
+                  Text('Du ${dateFr(depuisIso(lecture.lignes.map((l) => l.date).reduce((a, b) => a.compareTo(b) < 0 ? a : b)))} '
+                      'au ${dateFr(depuisIso(lecture.lignes.map((l) => l.date).reduce((a, b) => a.compareTo(b) > 0 ? a : b)))}'),
+                const SizedBox(height: 10),
+                ChoixPastilles<String>(
+                    options: const [('CS', 'Medical Center (SYSCOHADA)'), ('ONG', 'ONG (SYCEBNL)')], valeur: entite, onChanged: (v) => maj(() => entite = v)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: creer,
+                  onChanged: (v) => maj(() => creer = v),
+                  title: const Text('Créer les comptes qui n’existent pas encore'),
+                ),
+                if (lecture.lignes.isNotEmpty) ...[
+                  const Text('Aperçu :', style: TextStyle(fontWeight: FontWeight.w600)),
+                  for (final l in lecture.lignes.take(6))
+                    Text('${dateFr(depuisIso(l.date))} ${l.journal} ${l.piece} · ${l.compte} ${l.libelle} · '
+                        '${l.debit > 0 ? 'D ${fcfa(l.debit)}' : 'C ${fcfa(l.credit)}'}',
+                        style: const TextStyle(fontSize: 12)),
+                ],
+                if (deseq.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('${deseq.length} écriture(s) déséquilibrée(s) seront ignorées : ${deseq.take(3).join(' ; ')}',
+                      style: const TextStyle(color: Couleurs.baisse)),
+                ],
+                if (lecture.erreurs.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('Lignes non reconnues : ${lecture.erreurs.length}', style: const TextStyle(color: Couleurs.stable)),
+                  for (final e in lecture.erreurs.take(3)) Text(e, style: const TextStyle(fontSize: 12)),
+                ],
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annuler')),
+            FilledButton(
+              onPressed: lecture.lignes.isEmpty
+                  ? null
+                  : () {
+                      final r = executer(c, () => ImportSage.importer(Etat.lire(c).session!, entite: entite, lecture: lecture, creerComptes: creer));
+                      if (r == null) return;
+                      Navigator.pop(c);
+                      showDialog<void>(
+                        context: context,
+                        builder: (d) => AlertDialog(
+                          title: const Text('Import terminé'),
+                          content: SingleChildScrollView(
+                            child: Text('${r.$1} écriture(s) importée(s).${r.$2.isEmpty ? '' : '\n\nNon importées (${r.$2.length}) :\n${r.$2.take(15).join('\n')}'}'),
+                          ),
+                          actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Fermer'))],
+                        ),
+                      );
+                    },
+              child: const Text('Importer'),
+            ),
+          ],
+        )),
+  );
+}

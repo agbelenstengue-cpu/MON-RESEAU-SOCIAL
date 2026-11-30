@@ -62,7 +62,7 @@ class _EcranDepensesState extends State<EcranDepenses> {
     return PageContenu(enfants: [
       Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         ChoixPastilles<String>(
-          options: const [('CS', 'Centre de santé'), ('ONG', 'ONG')],
+          options: const [('CS', 'Medical Center'), ('ONG', 'ONG')],
           valeur: _entite,
           onChanged: (v) => setState(() => _entite = v),
         ),

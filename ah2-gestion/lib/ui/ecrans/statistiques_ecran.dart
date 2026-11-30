@@ -95,7 +95,7 @@ class _EcranStatistiquesState extends State<EcranStatistiques> {
           },
         ),
         ChoixPastilles<String?>(
-          options: const [(null, 'Les deux entités'), ('CS', 'Centre de santé'), ('ONG', 'ONG')],
+          options: const [(null, 'Les deux entités'), ('CS', 'Medical Center'), ('ONG', 'ONG')],
           valeur: _entite,
           onChanged: (v) => setState(() => _entite = v),
         ),

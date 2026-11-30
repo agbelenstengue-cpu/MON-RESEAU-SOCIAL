@@ -17,7 +17,7 @@ import '../widgets/commun.dart';
 import '../widgets/formulaire.dart';
 import '../widgets/pdf_ui.dart';
 
-const _entites = [('CS', 'Centre de santé'), ('ONG', 'ONG')];
+const _entites = [('CS', 'Medical Center'), ('ONG', 'ONG')];
 
 class EcranPaie extends StatefulWidget {
   const EcranPaie({super.key});
@@ -120,6 +120,7 @@ class _EcranPaieState extends State<EcranPaie> {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
+              showCheckboxColumn: false,
               headingRowHeight: 44,
               dataRowMinHeight: 36,
               dataRowMaxHeight: 44,

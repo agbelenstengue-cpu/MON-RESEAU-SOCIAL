@@ -100,7 +100,7 @@ class EcranParametrage extends StatelessWidget {
           child: Carte(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${e['nom']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              Text('${e['code'] == 'CS' ? 'Centre de santé' : 'ONG'} · comptabilité ${e['referentiel']}', style: const TextStyle(fontSize: 12)),
+              Text('${e['code'] == 'CS' ? 'Medical Center' : 'ONG'} · comptabilité ${e['referentiel']}', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
               Wrap(spacing: 24, runSpacing: 16, crossAxisAlignment: WrapCrossAlignment.start, children: [
                 _apercu('Logo', e['logo'] as Uint8List?, 96, 96),
@@ -213,7 +213,7 @@ class EcranParametrage extends StatelessWidget {
             child: Column(children: [
               ListTile(
                 title: Text('${sv['libelle']}${sv['actif'] == 0 ? ' (désactivé)' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('${sv['code']} · ${sv['entite'] == 'CS' ? 'Centre de santé' : 'ONG'}${sv['service'] == 1 ? ' · relevé journalier' : ''}'),
+                subtitle: Text('${sv['code']} · ${sv['entite'] == 'CS' ? 'Medical Center' : 'ONG'}${sv['service'] == 1 ? ' · relevé journalier' : ''}'),
                 trailing: !ok
                     ? null
                     : _actionsLigne([
@@ -284,7 +284,7 @@ class EcranParametrage extends StatelessWidget {
   void _nouveauService(BuildContext context) => formulaire(context, 'Ajouter un service', [
         const Champ('code', 'Code (ex. ECHO)'),
         const Champ('libelle', 'Libellé (ex. Échographie)'),
-        const Champ('entite', 'Entité', choix: [('CS', 'Centre de santé'), ('ONG', 'ONG')]),
+        const Champ('entite', 'Entité', choix: [('CS', 'Medical Center'), ('ONG', 'ONG')]),
         const Champ('service', 'Relevé journalier des actes', choix: [('1', 'Oui (service qui enregistre des actes)'), ('0', 'Non')]),
       ], (c, v) => reussir(c, () => Parametrage.ajouterActivite(_s(c),
           code: v['code']!, libelle: v['libelle']!, entite: v['entite']!, service: v['service'] == '1'), succes: 'Service ajouté.'));
@@ -338,7 +338,7 @@ class EcranParametrage extends StatelessWidget {
       if (ok)
         _boutons([FilledButton.icon(onPressed: () => _nouvelleTreso(context), icon: const Icon(Icons.add), label: const Text('Ajouter un compte (banque, mobile money, caisse)'))]),
       for (final ent in ['CS', 'ONG']) ...[
-        TitreSection(ent == 'CS' ? 'Centre de santé' : 'ONG'),
+        TitreSection(ent == 'CS' ? 'Medical Center' : 'ONG'),
         const SizedBox(height: 6),
         Card(
           child: Column(children: [
@@ -358,7 +358,7 @@ class EcranParametrage extends StatelessWidget {
   }
 
   void _nouvelleTreso(BuildContext context) => formulaire(context, 'Ajouter un compte de trésorerie', [
-        const Champ('entite', 'Entité', choix: [('CS', 'Centre de santé'), ('ONG', 'ONG')]),
+        const Champ('entite', 'Entité', choix: [('CS', 'Medical Center'), ('ONG', 'ONG')]),
         const Champ('type', 'Type', choix: [('banque', 'Banque'), ('momo', 'Mobile money'), ('caisse', 'Caisse')]),
         const Champ('libelle', 'Libellé (ex. Banque Afriland, compte projet)'),
         const Champ('compte', 'Numéro de compte comptable (ex. 5212)', nombre: true, aide: 'Créé dans le plan comptable s’il n’existe pas'),
@@ -374,11 +374,11 @@ class EcranParametrage extends StatelessWidget {
     return _liste([
       if (ok)
         _boutons([FilledButton.icon(onPressed: () => _nouveauCompte(context), icon: const Icon(Icons.add), label: const Text('Ajouter un compte'))]),
-      const Text('Centre de santé : SYSCOHADA révisé. ONG : SYCEBNL. Un compte déjà mouvementé est désactivé au lieu d’être supprimé.',
+      const Text('Medical Center : SYSCOHADA révisé. ONG : SYCEBNL. Un compte déjà mouvementé est désactivé au lieu d’être supprimé.',
           style: TextStyle(fontSize: 12)),
       for (final ent in ['CS', 'ONG']) ...[
         const SizedBox(height: 12),
-        TitreSection(ent == 'CS' ? 'Centre de santé, SYSCOHADA' : 'ONG, SYCEBNL'),
+        TitreSection(ent == 'CS' ? 'Medical Center, SYSCOHADA' : 'ONG, SYCEBNL'),
         const SizedBox(height: 6),
         Card(
           child: Column(children: [
@@ -410,7 +410,7 @@ class EcranParametrage extends StatelessWidget {
   }
 
   void _nouveauCompte(BuildContext context) => formulaire(context, 'Ajouter un compte', [
-        const Champ('entite', 'Entité', choix: [('CS', 'Centre de santé (SYSCOHADA)'), ('ONG', 'ONG (SYCEBNL)')]),
+        const Champ('entite', 'Entité', choix: [('CS', 'Medical Center (SYSCOHADA)'), ('ONG', 'ONG (SYCEBNL)')]),
         const Champ('numero', 'Numéro', nombre: true),
         const Champ('libelle', 'Libellé'),
       ], (c, v) => reussir(c, () => Parametrage.ajouterCompte(_s(c), entite: v['entite']!, numero: v['numero']!, libelle: v['libelle']!), succes: 'Compte ajouté.'));
@@ -426,7 +426,7 @@ class EcranParametrage extends StatelessWidget {
           style: TextStyle(fontSize: 12)),
       for (final ent in ['CS', 'ONG']) ...[
         const SizedBox(height: 12),
-        TitreSection(ent == 'CS' ? 'Centre de santé' : 'ONG'),
+        TitreSection(ent == 'CS' ? 'Medical Center' : 'ONG'),
         const SizedBox(height: 6),
         Card(
           child: Column(children: [

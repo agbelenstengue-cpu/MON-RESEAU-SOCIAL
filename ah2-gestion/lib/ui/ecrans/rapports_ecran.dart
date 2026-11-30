@@ -253,7 +253,7 @@ class _EcranRapportsState extends State<EcranRapports> {
             decoration: const InputDecoration(labelText: 'Entité', isDense: true),
             items: [
               if (!_comptable(def)) const DropdownMenuItem<String?>(value: null, child: Text('Les deux entités')),
-              const DropdownMenuItem<String?>(value: 'CS', child: Text('Centre de santé (SYSCOHADA)')),
+              const DropdownMenuItem<String?>(value: 'CS', child: Text('Medical Center (SYSCOHADA)')),
               const DropdownMenuItem<String?>(value: 'ONG', child: Text('ONG (SYCEBNL)')),
             ],
             onChanged: (v) => setState(() => _entite = v),

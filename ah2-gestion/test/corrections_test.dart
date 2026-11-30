@@ -3,8 +3,11 @@
 /// rendu du soir, saisie à une date passée, audit, statistiques.
 library;
 
+import 'dart:convert';
+
 import 'package:ah2_gestion/demo/demonstration.dart';
 import 'package:ah2_gestion/modules/actes/actes.dart';
+import 'package:ah2_gestion/modules/comptabilite/import_sage.dart';
 import 'package:ah2_gestion/modules/comptabilite/moteur.dart';
 import 'package:ah2_gestion/modules/depenses/depenses.dart';
 import 'package:ah2_gestion/modules/desintox/desintox.dart';
@@ -210,6 +213,26 @@ void main() {
     expect(f.sections.single.ligneTotal![3], 25);
     expect(f.sections.single.ligneTotal![4], 3);
     expect(() => Ventes.vendre(c, articles: const [ArticleVente('MIEL', quantite: 100)]), throwsA(isA<RegleMetier>()));
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('import depuis Sage : titres reconnus, comptes créés, écritures à leur date', () {
+    final env = Environnement(debut: DateTime(2026, 11, 28, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    const csv = 'Code journal;Date;N° pièce;N° compte général;Libellé;Débit;Crédit\n'
+        'CA1;15/03/2026;P001;605100;Électricité mars;12 500,00;\n'
+        'CA1;15/03/2026;P001;571100;Électricité mars;;12 500,00\n'
+        'BQ1;20/03/2026;P002;521100;Subvention;300000;\n'
+        'BQ1;20/03/2026;P002;758800;Subvention;;290000\n';
+    final l = ImportSage.lire(utf8.encode(csv));
+    expect(l.lignes.length, 4);
+    expect(l.desequilibrees().length, 1);
+    final (n, refus) = ImportSage.importer(c, entite: 'CS', lecture: l);
+    expect(n, 1);
+    expect(refus.single, contains('déséquilibrée'));
+    expect(b.valeur("SELECT date FROM ecritures WHERE libelle LIKE 'Import Sage%P001%'"), '2026-03-15');
+    expect(b.valeur("SELECT 1 FROM comptes WHERE entite='CS' AND numero='605100'"), 1);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }
