@@ -9,6 +9,7 @@ import '../../modules/parametrage/parametrage.dart';
 import '../../modules/stocks/stocks.dart';
 import '../../modules/tresorerie/tresorerie.dart';
 import '../../modules/ventes/ventes.dart';
+import '../../noyau/base.dart';
 import '../../noyau/operations.dart';
 import '../../noyau/outils.dart';
 import '../../pdf/documents.dart';
@@ -34,7 +35,7 @@ class EcranVentes extends StatelessWidget {
             child: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
               Tab(text: 'Nouvelle vente'),
               Tab(text: 'Ventes et relevés'),
-              Tab(text: 'Produits, prix et stock'),
+              Tab(text: 'Produits, services et prix'),
             ]),
           ),
           const Expanded(child: TabBarView(children: [_NouvelleVente(), _VentesDuJour(), _Produits()])),
@@ -370,6 +371,8 @@ class _Produits extends StatelessWidget {
             icon: const Icon(Icons.add),
             label: const Text('Ajouter un produit'),
           ),
+        if (ok)
+          FilledButton.tonalIcon(onPressed: () => _nouveauService(context), icon: const Icon(Icons.room_service_outlined), label: const Text('Ajouter un service')),
         if (s.peut('stocks', 'creer'))
           OutlinedButton.icon(onPressed: () => ouvrirEntreeStock(context, stock: 'PHT'), icon: const Icon(Icons.input), label: const Text('Entrée en stock')),
         OutlinedButton.icon(
@@ -392,7 +395,8 @@ class _Produits extends StatelessWidget {
                 TextButton(
                   onPressed: !ok
                       ? null
-                      : () => formulaire(context, 'Prix : ${p['designation']}', [
+                      : () => formulaire(context, 'Produit : ${p['designation']}', [
+                            Champ('designation', 'Nom du produit', initial: p['designation'] as String, modifiable: p['remede'] != 1),
                             Champ('prix', 'Prix de vente par ${p['unite']} (FCFA)', nombre: true, initial: '${p['prix_vente']}'),
                           ], (c, v) => reussir(
                               c,
@@ -400,7 +404,7 @@ class _Produits extends StatelessWidget {
                                   ? Stocks.prixLitre(s, p['code'] as String, int.tryParse(v['prix']!) ?? 0)
                                   : Stocks.enregistrerProduit(s,
                                       code: p['code'] as String,
-                                      designation: p['designation'] as String,
+                                      designation: v['designation']!,
                                       stock: 'PHT',
                                       forme: p['forme'] as String,
                                       dosage: p['dosage'] as String,
@@ -425,8 +429,108 @@ class _Produits extends StatelessWidget {
             ),
         ]),
       ),
+      const SizedBox(height: 20),
+      const TitreSection('Services vendus', sousTitre: 'Touchez le prix pour le changer ; le crayon pour renommer.'),
+      const SizedBox(height: 8),
+      Card(
+        child: Column(children: [
+          for (final a in b.lignes(
+              "SELECT c.*, t.libelle AS service FROM actes_catalogue c JOIN activites t ON t.code=c.activite WHERE c.actif=1 AND c.activite<>'LAB' ORDER BY t.libelle, c.libelle"))
+            ListTile(
+              dense: true,
+              title: Text(a['libelle'] as String),
+              subtitle: Text(a['service'] as String),
+              trailing: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                TextButton(
+                  onPressed: !ok
+                      ? null
+                      : () => formulaire(context, 'Prix : ${a['libelle']}', [
+                            Champ('prix', 'Prix (FCFA), à partir d’aujourd’hui', nombre: true, initial: '${_prix(b, a['code'] as String)}'),
+                          ], (c, v) => reussir(c, () => Parametrage.definirTarif(s, a['code'] as String, int.tryParse(v['prix']!) ?? -1), succes: 'Prix enregistré.')),
+                  child: Text(fcfa(_prix(b, a['code'] as String))),
+                ),
+                if (ok)
+                  IconButton(
+                    tooltip: 'Renommer',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => formulaire(context, 'Renommer', [Champ('libelle', 'Nom du service', initial: a['libelle'] as String)],
+                        (c, v) => reussir(c, () => Parametrage.modifierActe(s, a['code'] as String, libelle: v['libelle']!, compteProduit: a['compte_produit'] as String),
+                            succes: 'Service renommé.')),
+                  ),
+                if (ok)
+                  IconButton(
+                    tooltip: 'Retirer',
+                    icon: const Icon(Icons.remove_circle_outline),
+                    onPressed: () async {
+                      if (await confirmer(context, 'Retirer « ${a['libelle']} » de la vente ?') && context.mounted) {
+                        executer(context, () => Parametrage.retirerActe(s, a['code'] as String), succes: 'Service retiré.');
+                      }
+                    },
+                  ),
+              ]),
+            ),
+        ]),
+      ),
       const SizedBox(height: 8),
       Text('Les médicaments de la pharmacie moderne se gèrent dans « Pharmacies et stocks ».', style: TextStyle(color: Theme.of(context).hintColor)),
     ]);
+  }
+
+  static int _prix(Base b, String code) {
+    try {
+      return Parametrage.tarif(b, code, dateIso(b.maintenant));
+    } on RegleMetier {
+      return 0;
+    }
+  }
+
+  /// Nouveau service vendu : rangé dans un service existant (massages,
+  /// consultations…) ou dans un nouveau service créé ici.
+  void _nouveauService(BuildContext context) {
+    final etat = Etat.lire(context);
+    final b = etat.base!;
+    final s = etat.session!;
+    final services = b.lignes("SELECT code, libelle, entite FROM activites WHERE actif=1 AND service=1 AND code<>'LAB' ORDER BY libelle");
+    formulaire(context, 'Nouveau service vendu', [
+      const Champ('libelle', 'Nom (ex. Massage relaxant 45 minutes)'),
+      const Champ('prix', 'Prix (FCFA)', nombre: true),
+      Champ('activite', 'Rangé dans', choix: [
+        for (final a in services) (a['code'] as String, a['libelle'] as String),
+        ('_nouveau', 'Un nouveau service (nom ci-dessous)'),
+      ]),
+      const Champ('nouveau', 'Nom du nouveau service (si « nouveau »)'),
+    ], (c, v) => reussir(c, () {
+      String slug(String t, int n) {
+        final x = t.toUpperCase()
+            .replaceAll(RegExp('[ÀÂÄ]'), 'A')
+            .replaceAll(RegExp('[ÉÈÊË]'), 'E')
+            .replaceAll(RegExp('[ÎÏ]'), 'I')
+            .replaceAll(RegExp('[ÔÖ]'), 'O')
+            .replaceAll(RegExp('[ÙÛÜ]'), 'U')
+            .replaceAll(RegExp('[^A-Z0-9]'), '');
+        return x.isEmpty ? 'SERV' : x.substring(0, x.length < n ? x.length : n);
+      }
+
+      var activite = v['activite']!;
+      if (activite == '_nouveau') {
+        final nom = v['nouveau']!.trim();
+        if (nom.isEmpty) throw const RegleMetier('Indiquez le nom du nouveau service.');
+        var code = slug(nom, 8);
+        if (!RegExp('^[A-Z]').hasMatch(code)) code = 'S$code';
+        for (var i = 2; b.valeur('SELECT 1 FROM activites WHERE code=?', [code]) != null; i++) {
+          code = '${slug(nom, 6)}$i';
+        }
+        Parametrage.ajouterActivite(s, code: code, libelle: nom, entite: 'CS');
+        activite = code;
+      }
+      final compte = b.valeur('SELECT compte_produit FROM actes_catalogue WHERE activite=? LIMIT 1', [activite]) as String? ??
+          (b.valeur("SELECT 1 FROM comptes WHERE entite='CS' AND numero='7065' AND actif=1") != null ? '7065' : '7061');
+      final racine = '$activite-${slug(v['libelle']!, 8)}';
+      var code = racine.length > 20 ? racine.substring(0, 20) : racine;
+      for (var i = 2; b.valeur('SELECT 1 FROM actes_catalogue WHERE code=?', [code]) != null; i++) {
+        code = '${racine.substring(0, racine.length > 17 ? 17 : racine.length)}$i';
+      }
+      Parametrage.ajouterActe(s, code: code, libelle: v['libelle']!, activite: activite, compteProduit: compte, prix: int.tryParse(v['prix']!) ?? 0);
+    }, succes: 'Service ajouté : il apparaît dans « Nouvelle vente ».'));
   }
 }
