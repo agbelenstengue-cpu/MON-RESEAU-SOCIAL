@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 
 import '../../noyau/base.dart';
+import '../stocks/stocks.dart';
 import '../../noyau/numerotation.dart';
 import '../../noyau/operations.dart';
 import '../../noyau/outils.dart';
@@ -89,7 +90,7 @@ class Releves {
       final libMode = !op.d<bool>('facturer') ? (Stocks0.libelles[op.d('type')] ?? op.d('type')) : (Modes.libelles[mode] ?? mode ?? '');
       final dossier = op.d<String?>('patient') == null ? null : base.valeur('SELECT numero_dossier FROM patients WHERE id=?', [op.d('patient')]);
       for (final l in op.d<List>('lignes').cast<Map>()) {
-        final montant = (l['prix'] as int) * (l['quantite'] as int);
+        final montant = montantLigne(l);
         lignes.add({
           'n': lignes.length + 1,
           'heure': heureFr(op.instant),

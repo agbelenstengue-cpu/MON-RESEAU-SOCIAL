@@ -11,6 +11,7 @@ library;
 import 'dart:convert';
 
 import '../../noyau/base.dart';
+import '../stocks/stocks.dart';
 import '../../noyau/numerotation.dart';
 import '../../noyau/operations.dart';
 import '../../noyau/outils.dart';
@@ -328,7 +329,7 @@ class Desintox {
               'quantite': l['quantite'],
               'facture': jsonDecode(o['donnees'] as String)['facturer'] == true,
               'montant': jsonDecode(o['donnees'] as String)['facturer'] == true
-                  ? (l['prix'] as int) * (l['quantite'] as int)
+                  ? montantLigne(l)
                   : (l['cout'] as int) * (l['quantite'] as int),
             }
       ],

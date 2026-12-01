@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 
 import '../modules/kiosques/kiosques.dart';
+import '../modules/stocks/stocks.dart';
 import '../modules/tresorerie/tresorerie.dart';
 import '../noyau/base.dart';
 import '../noyau/outils.dart';
@@ -82,8 +83,10 @@ class EtatsVentes {
         }
         for (final e in parProduit.entries) {
           final q = e.value.fold<int>(0, (t, l) => t + (l['quantite'] as int));
-          final pu = e.value.first['prix'] as int;
-          lignes.add([o['date_op'], o['piece'], client, e.key, q, pu, q * pu, Modes.libelles[d['mode']] ?? d['mode']]);
+          final m = e.value.fold<int>(0, (t, l) => t + montantLigne(l));
+          final vente = e.value.first['vente'] as String?;
+          lignes.add([o['date_op'], o['piece'], client, vente == null ? e.key : '${e.key} ($vente)', q, q == 0 ? 0 : (m / q).round(), m,
+            Modes.libelles[d['mode']] ?? d['mode']]);
         }
       }
     }

@@ -19,7 +19,10 @@ class ArticleVente {
 
   /// Prix unitaire modifié pour ce produit (sinon le prix en vigueur).
   final int? prix;
-  const ArticleVente(this.code, {this.service = false, this.quantite = 1, this.prix});
+
+  /// Vente en gros : [quantite] est un nombre de boîtes, au prix de la boîte.
+  final bool gros;
+  const ArticleVente(this.code, {this.service = false, this.quantite = 1, this.prix, this.gros = false});
 }
 
 class Ventes {
@@ -33,7 +36,16 @@ class Ventes {
       final parStock = <String, List<LigneStock>>{};
       for (final a in articles.where((a) => !a.service)) {
         final p = Stocks.produit(b, a.code);
-        parStock.putIfAbsent(p['stock'] as String, () => []).add(LigneStock(a.code, a.quantite, prix: a.prix));
+        final c = (p['contenance'] as int?) ?? 1;
+        if (a.gros && c > 1) {
+          final pg = a.prix ?? (p['prix_gros'] as int);
+          if (pg <= 0) throw RegleMetier('Fixez d’abord le prix de vente de la ${p['unite_gros']} de ${p['designation']}.');
+          parStock.putIfAbsent(p['stock'] as String, () => []).add(LigneStock(a.code, a.quantite * c,
+              montant: a.quantite * pg, libelle: '${a.quantite} ${p['unite_gros']}${a.quantite > 1 ? 's' : ''}'));
+        } else {
+          parStock.putIfAbsent(p['stock'] as String, () => []).add(LigneStock(a.code, a.quantite,
+              prix: a.prix, libelle: c > 1 ? '${a.quantite} ${p['unite']}${a.quantite > 1 ? 's' : ''}' : null));
+        }
       }
       for (final e in parStock.entries) {
         ops.add(Stocks.sortir(s, stock: e.key, type: 'vente', lignes: e.value, mode: mode, reference: reference, patient: patient, client: client));

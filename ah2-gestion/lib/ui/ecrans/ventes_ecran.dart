@@ -49,7 +49,16 @@ class _Ligne {
   final String libelle;
   final int prix;
   int quantite;
-  _Ligne(this.code, this.service, this.libelle, this.prix, this.quantite);
+
+  /// Produit vendable en gros (boîte) et au détail.
+  final int contenance;
+  final int prixGros;
+  final String uniteGros;
+  final String unite;
+  bool gros = false;
+  _Ligne(this.code, this.service, this.libelle, this.prix, this.quantite,
+      {this.contenance = 1, this.prixGros = 0, this.uniteGros = 'boîte', this.unite = ''});
+  int get prixUnitaire => gros ? prixGros : prix;
 }
 
 class _NouvelleVente extends StatefulWidget {
@@ -67,12 +76,16 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
   String _filtre = '';
   List<Operation>? _faites;
 
-  void _ajouter(String code, bool service, String libelle, int prix) => setState(() {
+  void _ajouter(String code, bool service, String libelle, int prix, {Map<String, Object?>? produit}) => setState(() {
         final l = _panier.where((x) => x.code == code && x.service == service);
         if (l.isNotEmpty) {
           l.first.quantite++;
         } else {
-          _panier.add(_Ligne(code, service, libelle, prix, 1));
+          _panier.add(_Ligne(code, service, libelle, prix, 1,
+              contenance: (produit?['contenance'] as int?) ?? 1,
+              prixGros: (produit?['prix_gros'] as int?) ?? 0,
+              uniteGros: (produit?['unite_gros'] as String?) ?? 'boîte',
+              unite: (produit?['unite'] as String?) ?? ''));
         }
       });
 
@@ -85,7 +98,7 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
     final jour = dateIso(b.maintenant);
     final q = _filtre.toLowerCase();
     final produits = [
-      for (final p in b.lignes("SELECT * FROM produits WHERE actif=1 AND stock IN ('PHT','PHM') AND prix_vente>0 ORDER BY stock DESC, designation"))
+      for (final p in b.lignes("SELECT * FROM produits WHERE actif=1 AND stock IN ('PHT','PHM') AND (prix_vente>0 OR prix_gros>0) ORDER BY stock DESC, designation"))
         if ((p['designation'] as String).toLowerCase().contains(q)) p
     ];
     final services = [
@@ -101,7 +114,7 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
       }
     }
 
-    final total = _mode == Modes.gratuit ? 0 : _panier.fold<int>(0, (t, l) => t + l.prix * l.quantite);
+    final total = _mode == Modes.gratuit ? 0 : _panier.fold<int>(0, (t, l) => t + l.prixUnitaire * l.quantite);
     final patient = _patient == null ? null : b.ligne('SELECT * FROM patients WHERE id=?', [_patient]);
     final etroit = MediaQuery.sizeOf(context).width < 600;
     Widget tuile(String titre, String detail, VoidCallback f, {bool alerte = false}) => SizedBox(
@@ -135,8 +148,10 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
               for (final p in produits)
                 () {
                   final dispo = Stocks.quantite(b, p['code'] as String);
-                  return tuile(p['designation'] as String, '${fcfa(p['prix_vente'] as int)} · stock $dispo ${p['unite']}',
-                      () => _ajouter(p['code'] as String, false, p['designation'] as String, p['prix_vente'] as int),
+                  final c = (p['contenance'] as int?) ?? 1;
+                  return tuile('${p['designation']} ${p['dosage']}'.trim(),
+                      '${fcfa(p['prix_vente'] as int)} le ${p['unite']}${c > 1 && (p['prix_gros'] as int) > 0 ? ' · ${fcfa(p['prix_gros'] as int)} la ${p['unite_gros']}' : ''} · stock ${Stocks.enBoites(p, dispo)}',
+                      () => _ajouter(p['code'] as String, false, '${p['designation']} ${p['dosage']}'.trim(), p['prix_vente'] as int, produit: p),
                       alerte: dispo <= 0);
                 }(),
             ]),
@@ -163,14 +178,22 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
                   ListTile(
                     dense: true,
                     title: Text(l.libelle),
-                    subtitle: Text('${fcfa(l.prix)} × ${l.quantite}'),
+                    subtitle: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      Text('${fcfa(l.prixUnitaire)} × ${l.quantite} ${l.service ? '' : (l.gros ? l.uniteGros : l.unite)}'),
+                      if (!l.service && l.contenance > 1 && l.prixGros > 0)
+                        ChoixPastilles<bool>(
+                          options: [(false, 'Au détail (${l.unite})'), (true, 'En gros (${l.uniteGros} de ${l.contenance})')],
+                          valeur: l.gros,
+                          onChanged: (v) => setState(() => l.gros = v),
+                        ),
+                    ]),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                           icon: const Icon(Icons.remove),
                           onPressed: () => setState(() => l.quantite > 1 ? l.quantite-- : _panier.remove(l))),
                       Text('${l.quantite}', style: const TextStyle(fontWeight: FontWeight.w700)),
                       IconButton(icon: const Icon(Icons.add), onPressed: () => setState(() => l.quantite++)),
-                      SizedBox(width: 96, child: Text(fcfa(l.prix * l.quantite), textAlign: TextAlign.right)),
+                      SizedBox(width: 96, child: Text(fcfa(l.prixUnitaire * l.quantite), textAlign: TextAlign.right)),
                     ]),
                   ),
               ]),
@@ -230,7 +253,7 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
                           final ops = executer(
                               context,
                               () => Ventes.vendre(s,
-                                  articles: [for (final l in _panier) ArticleVente(l.code, service: l.service, quantite: l.quantite, prix: l.service ? null : l.prix)],
+                                  articles: [for (final l in _panier) ArticleVente(l.code, service: l.service, quantite: l.quantite, prix: l.service ? null : l.prixUnitaire, gros: l.gros)],
                                   mode: _mode,
                                   reference: _reference.text.trim().isEmpty ? null : _reference.text.trim(),
                                   patient: _patient,

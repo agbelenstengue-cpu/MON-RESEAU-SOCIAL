@@ -13,6 +13,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../modules/desintox/desintox.dart';
 import '../modules/rapports/rapports.dart';
+import '../modules/stocks/stocks.dart';
 import '../modules/tresorerie/tresorerie.dart';
 import '../noyau/base.dart';
 import '../noyau/operations.dart';
@@ -238,9 +239,25 @@ class Documents {
         final nom = base.valeur('SELECT nom FROM donateurs WHERE id=?', [op.d('donateur')]) ?? '';
         lignes.add(('Don de $nom${op.d('nature') == 'nature' ? ' (en nature, valeur estimée)' : ''}', _m(op.d<int>('montant'))));
         total = op.d<int>('montant');
+      case 'stock_sortie':
+        titre = op.d('mode') == Modes.credit ? 'FACTURE' : 'REÇU';
+        final parProduit = <String, List<Map>>{};
+        for (final l in op.d<List>('lignes').cast<Map>()) {
+          parProduit.putIfAbsent(l['produit'] as String, () => []).add(l);
+        }
+        for (final ls in parProduit.values) {
+          final q = ls.fold<int>(0, (t, l) => t + (l['quantite'] as int));
+          final vente = ls.first['vente'] as String? ?? 'x$q';
+          lignes.add(('${ls.first['designation']} ($vente)', _m(ls.fold<int>(0, (t, l) => t + montantLigne(l)))));
+        }
+        total = op.d<int>('total');
+      case 'depense':
+        titre = 'BON DE DÉPENSE';
+        lignes.add(('${op.d('beneficiaire')}${(op.d<String?>('motif') ?? '').isEmpty ? '' : ' : ${op.d('motif')}'}', _m(op.d<int>('montant'))));
+        total = op.d<int>('montant');
       default:
-        total = (op.donnees['montant'] as int?) ?? 0;
-        lignes.add((op.type, _m(total)));
+        total = (op.donnees['montant'] as int?) ?? (op.donnees['total'] as int?) ?? 0;
+        lignes.add((Operations.typeDe(op.type).libelle, _m(total)));
     }
     final petit = const pw.TextStyle(fontSize: 8);
     doc.addPage(pw.Page(

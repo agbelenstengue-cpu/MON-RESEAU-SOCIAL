@@ -11,7 +11,7 @@ library;
 
 /// Version du schéma. Une mise à jour du logiciel n'efface jamais rien :
 /// chaque nouvelle version ajoute des tables ou des colonnes (voir [migrations]).
-const int versionSchema = 5;
+const int versionSchema = 6;
 
 const String schemaSql = r'''
 -- ============================== PARAMÉTRAGE ==============================
@@ -773,5 +773,14 @@ CREATE TABLE accords (
   annule INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX accords_date ON accords(date);
+""",
+  6: r"""
+-- ---------- Pharmacie : vente en gros (boîte) et au détail (plaquette,
+-- ampoule, suppositoire…). Le stock est compté en unités de détail.
+ALTER TABLE produits ADD COLUMN categorie TEXT NOT NULL DEFAULT '';
+ALTER TABLE produits ADD COLUMN unite_gros TEXT NOT NULL DEFAULT 'boîte';
+ALTER TABLE produits ADD COLUMN contenance INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE produits ADD COLUMN prix_gros INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE produits ADD COLUMN prix_achat_gros INTEGER NOT NULL DEFAULT 0;
 """,
 };

@@ -23,6 +23,7 @@ import 'package:ah2_gestion/noyau/outils.dart';
 import 'package:ah2_gestion/noyau/session.dart';
 import 'package:ah2_gestion/rapports/catalogue.dart';
 import 'package:ah2_gestion/rapports/etats_gestion.dart';
+import 'package:ah2_gestion/rapports/etats_stocks_hospitalisation.dart';
 import 'package:ah2_gestion/rapports/etats_suivi_audit.dart';
 import 'package:ah2_gestion/rapports/etats_ventes.dart';
 import 'package:ah2_gestion/rapports/modele.dart';
@@ -302,6 +303,38 @@ void main() {
     final liste = EtatsGestion.desintoxListeGenerale(b, const Periode('2026-11-01', '2026-11-30'));
     expect(liste.sections.first.lignes.single[2], 'NGO');
     expect(liste.sections.first.lignes.single[7], 10);
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('pharmacie : liste d’inventaire, quantités comptées, vente en gros et au détail, état du stock', () {
+    final env = Environnement(debut: DateTime(2026, 12, 1, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    expect(Stocks.importerListePharmacie(c), 100);
+    expect(Stocks.importerListePharmacie(c), 0);
+    final amox = b.ligne("SELECT * FROM produits WHERE designation='Amoxicilline' AND dosage='500 mg'")!;
+    final code = amox['code'] as String;
+    expect(amox['contenance'], 10);
+    expect(amox['unite'], 'plaquette');
+    // Prix : boîte achetée 3 000, vendue 4 000 en gros, 500 la plaquette.
+    Stocks.enregistrerProduit(c,
+        code: code, designation: 'Amoxicilline', stock: 'PHM', dosage: '500 mg', unite: 'plaquette', prixVente: 500, prixGros: 4000, prixAchatGros: 3000);
+    // Inventaire : 2 boîtes + 3 plaquettes, puis correction à 2 boîtes.
+    Stocks.fixerQuantite(c, produit: code, quantite: 23);
+    expect(Stocks.quantite(b, code), 23);
+    expect(Stocks.cump(b, code), 300);
+    Stocks.fixerQuantite(c, produit: code, quantite: 20);
+    expect(Stocks.quantite(b, code), 20);
+    expect(Stocks.enBoites(b.ligne('SELECT * FROM produits WHERE code=?', [code])!, 13), '1 boîte + 3 plaquettes');
+    // Vente : 1 boîte en gros et 3 plaquettes au détail.
+    final ops = Ventes.vendre(c, articles: [ArticleVente(code, quantite: 1, gros: true), ArticleVente(code, quantite: 3)]);
+    expect(ops.single.d<int>('total'), 4000 + 1500);
+    expect(Stocks.quantite(b, code), 7);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 5500);
+    final etat = EtatsStocks.etat(b, 'PHM', '2026-12-01');
+    final ligne = etat.sections.expand((x) => x.lignes).firstWhere((l) => l[0] == 'Amoxicilline 500 mg');
+    expect(ligne[1], '7 plaquettes');
+    expect(ligne[4], 7 * 300);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
 }

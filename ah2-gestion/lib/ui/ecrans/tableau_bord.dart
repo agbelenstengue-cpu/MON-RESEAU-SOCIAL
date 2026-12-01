@@ -14,6 +14,9 @@ import '../../modules/stocks/stocks.dart';
 import '../../modules/tresorerie/tresorerie.dart';
 import '../../rapports/etats_ventes.dart';
 import '../../rapports/modele.dart';
+import '../../pdf/documents.dart';
+import '../../rapports/etats_stocks_hospitalisation.dart';
+import '../widgets/pdf_ui.dart';
 import 'assistants.dart';
 import 'coquille.dart';
 import 'depenses_ecran.dart';
@@ -261,6 +264,9 @@ class _ActionsDuJour extends StatelessWidget {
           action(Icons.local_drink_outlined, 'Servir les remèdes', () => servirRemedes(context)),
         if (s.peut('rapports', 'voir')) action(Icons.summarize_outlined, 'Compte rendu du soir', () => ouvrirCompteRendu(context)),
         if (s.peut('rapports', 'voir')) action(Icons.show_chart, 'Statistiques', () => nav.ouvrir('statistiques')),
+        if (s.peut('stocks', 'voir'))
+          action(Icons.inventory_outlined, 'État du stock maintenant',
+              () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.etat(b, 'PHM', dateIso(b.maintenant))), 'État du stock')),
       ]),
       if (aPayer.isNotEmpty) ...[
         const SizedBox(height: 12),

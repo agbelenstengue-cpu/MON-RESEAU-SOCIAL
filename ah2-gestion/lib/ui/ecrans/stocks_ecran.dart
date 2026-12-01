@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../modules/comptabilite/moteur.dart';
 import '../../modules/stocks/stocks.dart';
 import '../../modules/tresorerie/tresorerie.dart';
+import '../../noyau/base.dart';
 import '../../noyau/outils.dart';
 import '../../noyau/session.dart';
 import '../../pdf/documents.dart';
@@ -82,9 +83,9 @@ class _Etat extends StatelessWidget {
           OutlinedButton.icon(onPressed: () => ouvrirEntreeStock(context, stock: stock), icon: const Icon(Icons.input), label: const Text('Entrée (achat, don)')),
         ],
         OutlinedButton.icon(
-          onPressed: () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.etat(b, stock, dateIso(b.maintenant))), 'État des stocks'),
-          icon: const Icon(Icons.picture_as_pdf_outlined),
-          label: const Text('État des stocks'),
+          onPressed: () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.etat(b, stock, dateIso(b.maintenant))), 'État du stock'),
+          icon: const Icon(Icons.inventory_outlined),
+          label: const Text('État du stock maintenant'),
         ),
       ]),
       if (alertes.isNotEmpty) ...[
@@ -102,11 +103,13 @@ class _Etat extends StatelessWidget {
               final lots = Stocks.lots(b, p['code'] as String);
               return ListTile(
                 title: Text('${p['designation']} ${p['dosage']}'.trim()),
-                subtitle: Text(lots.isEmpty
+                subtitle: Text((lots.isEmpty
                     ? 'Aucun lot en stock'
-                    : lots.map((l) => 'lot ${l['lot']}${l['peremption'] != null ? ' (${dateFr(depuisIso(l['peremption'] as String))})' : ''} : ${l['quantite']}').join(' · ')),
+                    : lots.map((l) => 'lot ${l['lot']}${l['peremption'] != null ? ' (${dateFr(depuisIso(l['peremption'] as String))})' : ''} : ${l['quantite']}').join(' · '))
+                    + ((p['prix_vente'] as int) > 0 ? ' · détail ${fcfa(p['prix_vente'] as int)}' : '')
+                    + ((p['prix_gros'] as int?) != null && (p['prix_gros'] as int) > 0 ? ' · ${p['unite_gros']} ${fcfa(p['prix_gros'] as int)}' : '')),
                 trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text('$q ${p['unite']}', style: TextStyle(fontWeight: FontWeight.bold, color: q <= (p['stock_minimum'] as int) && (p['stock_minimum'] as int) > 0 ? Couleurs.baisse : null)),
+                  Text(Stocks.enBoites(p, q), style: TextStyle(fontWeight: FontWeight.bold, color: q <= (p['stock_minimum'] as int) && (p['stock_minimum'] as int) > 0 ? Couleurs.baisse : null)),
                   Text('CUMP ${fcfa(Stocks.cump(b, p['code'] as String))}', style: const TextStyle(fontSize: 12)),
                 ]),
               );
@@ -165,8 +168,13 @@ class _Produits extends StatelessWidget {
         Champ('designation', 'Désignation', initial: (p?['designation'] ?? '') as String),
         Champ('forme', 'Forme (comprimé, sirop…)', initial: (p?['forme'] ?? '') as String),
         Champ('dosage', 'Dosage', initial: (p?['dosage'] ?? '') as String),
-        Champ('unite', 'Unité', initial: (p?['unite'] ?? 'unité') as String),
-        Champ('prix', 'Prix de vente (FCFA)', initial: '${p?['prix_vente'] ?? 0}', nombre: true),
+        Champ('categorie', 'Catégorie (ex. Antibiotiques)', initial: (p?['categorie'] ?? '') as String),
+        Champ('unite', 'Unité de détail (plaquette, ampoule, suppositoire, flacon…)', initial: (p?['unite'] ?? 'plaquette') as String),
+        Champ('unite_gros', 'Unité de gros', initial: (p?['unite_gros'] ?? 'boîte') as String),
+        Champ('contenance', 'Nombre d’unités de détail par unité de gros', initial: '${p?['contenance'] ?? 1}', nombre: true),
+        Champ('achat', 'Prix d’achat de l’unité de gros (FCFA)', initial: '${p?['prix_achat_gros'] ?? 0}', nombre: true),
+        Champ('gros', 'Prix de vente en gros (FCFA)', initial: '${p?['prix_gros'] ?? 0}', nombre: true),
+        Champ('prix', 'Prix de vente au détail (FCFA)', initial: '${p?['prix_vente'] ?? 0}', nombre: true),
         Champ('minimum', 'Stock minimum (alerte)', initial: '${p?['stock_minimum'] ?? 0}', nombre: true),
         if (stock == 'PHT') ...[
           Champ('producteur', 'Producteur ou fournisseur', initial: (p?['producteur'] ?? '') as String),
@@ -176,7 +184,9 @@ class _Produits extends StatelessWidget {
       ], (c, v) => reussir(c, () => Stocks.enregistrerProduit(Etat.lire(c).session!,
           code: v['code']!, designation: v['designation']!, stock: stock, forme: v['forme']!, dosage: v['dosage']!, unite: v['unite']!,
           prixVente: int.tryParse(v['prix']!) ?? 0, stockMinimum: int.tryParse(v['minimum']!) ?? 0,
-          producteur: v['producteur'] ?? '', origine: v['origine'] ?? '', preparation: v['preparation'] ?? ''), succes: 'Produit enregistré.'));
+          producteur: v['producteur'] ?? '', origine: v['origine'] ?? '', preparation: v['preparation'] ?? '',
+          categorie: v['categorie'], uniteGros: v['unite_gros'], contenance: int.tryParse(v['contenance']!) ?? 1,
+          prixGros: int.tryParse(v['gros']!) ?? 0, prixAchatGros: int.tryParse(v['achat']!) ?? 0), succes: 'Produit enregistré.'));
 }
 
 class _Fournisseurs extends StatelessWidget {
@@ -268,26 +278,60 @@ class _Inventaire extends StatefulWidget {
   State<_Inventaire> createState() => _InventaireState();
 }
 
+/// Inventaire par produit : quantité comptée en boîtes et en détail, prix
+/// d'achat de la boîte, prix de vente en gros et au détail. Seules les lignes
+/// modifiées sont enregistrées.
 class _InventaireState extends State<_Inventaire> {
-  final Map<(String, String), TextEditingController> _comptes = {};
+  final Map<String, Map<String, TextEditingController>> _c = {};
+  String _filtre = '';
+  String? _categorie;
+
+  Map<String, TextEditingController> _ligne(Base b, Ligne p) => _c.putIfAbsent(p['code'] as String, () {
+        final code = p['code'] as String;
+        final contenance = (p['contenance'] as int?) ?? 1;
+        final aStock = Stocks.lots(b, code).isNotEmpty;
+        final q = aStock ? Stocks.quantite(b, code) : (Stocks.quantiteListe(p['designation'] as String, p['dosage'] as String) ?? 0);
+        String v(int x) => x == 0 ? '' : '$x';
+        return {
+          'contenance': TextEditingController(text: '$contenance'),
+          'boites': TextEditingController(text: contenance > 1 ? v(q ~/ contenance) : '$q'),
+          'detail': TextEditingController(text: contenance > 1 ? v(q % contenance) : ''),
+          'achat': TextEditingController(text: v((p['prix_achat_gros'] as int?) ?? 0)),
+          'gros': TextEditingController(text: v((p['prix_gros'] as int?) ?? 0)),
+          'vente': TextEditingController(text: v(p['prix_vente'] as int)),
+        };
+      });
+
+  int _n(TextEditingController t) => int.tryParse(t.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
 
   @override
   Widget build(BuildContext context) {
     final etat = Etat.de(context);
     final b = etat.base!;
-    final lignes = [
-      for (final p in b.lignes('SELECT * FROM produits WHERE stock=? AND actif=1 ORDER BY designation', [widget.stock]))
-        for (final l in Stocks.lots(b, p['code'] as String)) (p, l)
-    ];
-    for (final (p, l) in lignes) {
-      _comptes.putIfAbsent((p['code'] as String, l['lot'] as String), () => TextEditingController(text: '${l['quantite']}'));
-    }
+    final s = etat.session!;
+    final ok = s.peut('stocks', 'creer') && etat.estCentral;
+    final tous = b.lignes('SELECT * FROM produits WHERE stock=? AND actif=1 ORDER BY categorie, designation', [widget.stock]);
+    final categories = {for (final p in tous) p['categorie'] as String}..remove('');
+    final produits = tous
+        .where((p) => (_categorie == null || p['categorie'] == _categorie) && '${p['designation']} ${p['dosage']}'.toLowerCase().contains(_filtre.toLowerCase()))
+        .toList();
+    final etroit = MediaQuery.sizeOf(context).width < 700;
+    Widget champ(TextEditingController c, String l, {double w = 92}) => SizedBox(
+          width: w,
+          child: TextField(controller: c, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: l, isDense: true)),
+        );
     return ListView(padding: const EdgeInsets.all(16), children: [
-      Wrap(spacing: 8, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (ok && widget.stock == 'PHM')
+          OutlinedButton.icon(
+            onPressed: () => executer(context, () => Stocks.importerListePharmacie(s), succes: 'Liste de la pharmacie chargée : vérifiez les quantités et les prix, puis enregistrez.'),
+            icon: const Icon(Icons.playlist_add),
+            label: const Text('Charger la liste de l’inventaire de la pharmacie'),
+          ),
         OutlinedButton.icon(
           onPressed: () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.ficheComptage(b, widget.stock, dateIso(b.maintenant))), 'Fiche de comptage'),
           icon: const Icon(Icons.print_outlined),
-          label: const Text('Imprimer la fiche de comptage'),
+          label: const Text('Fiche de comptage'),
         ),
         OutlinedButton.icon(
           onPressed: () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.inventaire(b, widget.stock)), 'Écarts d’inventaire'),
@@ -296,35 +340,101 @@ class _InventaireState extends State<_Inventaire> {
         ),
       ]),
       const SizedBox(height: 12),
-      const Text('Saisissez les quantités comptées (préremplies avec la quantité théorique).'),
-      Card(
-        child: Column(children: [
-          for (final (p, l) in lignes)
-            ListTile(
-              dense: true,
-              title: Text('${p['designation']} · lot ${l['lot']}'),
-              subtitle: Text('Théorique : ${l['quantite']}'),
-              trailing: SizedBox(
-                width: 110,
-                child: TextField(
-                  controller: _comptes[(p['code'] as String, l['lot'] as String)],
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Compté', isDense: true),
-                ),
-              ),
-            ),
-        ]),
-      ),
+      const Text('Saisissez ce que vous comptez : nombre de boîtes pleines et unités de détail en plus (plaquettes, ampoules, suppositoires…). '
+          'Les prix se mettent ici aussi. Seules les lignes modifiées sont enregistrées.'),
       const SizedBox(height: 8),
-      if (etat.session!.peut('stocks', 'creer'))
-        FilledButton(
-          onPressed: lignes.isEmpty
-              ? null
-              : () => reussir(context, () => Stocks.inventorier(etat.session!, stock: widget.stock, comptes: {
-                    for (final (p, l) in lignes)
-                      (p['code'] as String, l['lot'] as String): int.tryParse(_comptes[(p['code'] as String, l['lot'] as String)]!.text) ?? 0
-                  }), succes: 'Inventaire enregistré ; les écarts sont comptabilisés.'),
-          child: const Text('Valider l’inventaire'),
+      Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        SizedBox(
+          width: 260,
+          child: TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher', isDense: true),
+            onChanged: (v) => setState(() => _filtre = v),
+          ),
+        ),
+        if (categories.isNotEmpty)
+          SizedBox(
+            width: 260,
+            child: DropdownButtonFormField<String?>(
+              initialValue: _categorie,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Catégorie', isDense: true),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('Toutes')),
+                for (final c in categories) DropdownMenuItem<String?>(value: c, child: Text(c, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _categorie = v),
+            ),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      if (produits.isEmpty) const EtatVide('Aucun produit.'),
+      for (final p in produits)
+        () {
+          final c = _ligne(b, p);
+          final contenance = _n(c['contenance']!) < 1 ? 1 : _n(c['contenance']!);
+          final total = _n(c['boites']!) * contenance + _n(c['detail']!);
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${p['designation']} ${p['dosage']}'.trim(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text('${p['categorie']}${(p['categorie'] as String).isEmpty ? '' : ' · '}en stock : ${Stocks.enBoites(p, Stocks.quantite(b, p['code'] as String))}',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  champ(c['contenance']!, '${p['unite']}s / ${p['unite_gros']}', w: etroit ? 100 : 130),
+                  champ(c['boites']!, '${p['unite_gros']}s'),
+                  if (contenance > 1) champ(c['detail']!, '+ ${p['unite']}s'),
+                  champ(c['achat']!, 'Achat ${p['unite_gros']}', w: 110),
+                  if (contenance > 1) champ(c['gros']!, 'Vente ${p['unite_gros']}', w: 110),
+                  champ(c['vente']!, 'Vente ${p['unite']}', w: 110),
+                  Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('= $total ${p['unite']}${total > 1 ? 's' : ''}')),
+                ]),
+              ]),
+            ),
+          );
+        }(),
+      const SizedBox(height: 12),
+      if (ok)
+        FilledButton.icon(
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Enregistrer l’inventaire et les prix'),
+          onPressed: () async {
+            if (!await confirmer(context, 'Enregistrer les quantités comptées et les prix ? Les écarts sont enregistrés à la date d’aujourd’hui.') || !context.mounted) return;
+            var n = 0;
+            final fait = reussir(context, () {
+              for (final p in tous) {
+                final c = _c[p['code']];
+                if (c == null) continue;
+                final contenance = _n(c['contenance']!) < 1 ? 1 : _n(c['contenance']!);
+                final achat = _n(c['achat']!), gros = _n(c['gros']!), vente = _n(c['vente']!);
+                if (contenance != p['contenance'] || achat != p['prix_achat_gros'] || gros != p['prix_gros'] || vente != p['prix_vente']) {
+                  Stocks.enregistrerProduit(s,
+                      code: p['code'] as String,
+                      designation: p['designation'] as String,
+                      stock: widget.stock,
+                      forme: p['forme'] as String,
+                      dosage: p['dosage'] as String,
+                      unite: p['unite'] as String,
+                      prixVente: vente,
+                      stockMinimum: p['stock_minimum'] as int,
+                      producteur: p['producteur'] as String,
+                      origine: p['origine'] as String,
+                      preparation: p['preparation'] as String,
+                      contenance: contenance,
+                      prixGros: gros,
+                      prixAchatGros: achat);
+                  n++;
+                }
+                final total = _n(c['boites']!) * contenance + _n(c['detail']!);
+                if (Stocks.fixerQuantite(s, produit: p['code'] as String, quantite: total, coutUnitaire: achat > 0 ? (achat / contenance).round() : null) != null) n++;
+              }
+            }, succes: 'Inventaire enregistré.');
+            if (fait) {
+              setState(_c.clear);
+              if (n == 0 && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Aucun changement.')));
+            }
+          },
         ),
     ]);
   }

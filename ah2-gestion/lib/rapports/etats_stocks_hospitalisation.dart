@@ -14,53 +14,63 @@ class EtatsStocks {
   static String _nomStock(String? s) => s == null ? 'Tous les stocks' : Stocks.magasin(s)[0];
 
   /// État des stocks et valorisation au CUMP, par lot.
+  /// État du stock à une date (en temps réel pour aujourd'hui) : quantité
+  /// en boîtes et en détail, valeur au coût moyen, prix de vente, alerte.
   static Rapport etat(Base b, String? stock, String date) {
-    final produits = b.lignes('SELECT * FROM produits ${stock != null ? 'WHERE stock=?' : ''} ORDER BY stock, designation', [?stock]);
-    final lignes = <List<Object?>>[];
+    final produits = b.lignes('SELECT * FROM produits ${stock != null ? 'WHERE stock=?' : ''} ORDER BY stock, categorie, designation', [?stock]);
+    final parCategorie = <String, List<List<Object?>>>{};
+    var totalValeur = 0;
+    var bas = 0;
     for (final p in produits) {
-      final q = Stocks.quantite(b, p['code'] as String);
+      final q = b.entier('SELECT COALESCE(SUM(quantite),0) FROM mouvements_stock WHERE produit=? AND annule=0 AND date<=?', [p['code'], date]);
       if (q == 0 && p['actif'] == 0) continue;
       final c = Stocks.cump(b, p['code'] as String);
-      final lots = Stocks.lots(b, p['code'] as String);
-      lignes.add([
-        p['designation'],
-        '${p['forme']} ${p['dosage']}'.trim(),
-        lots.map((l) => '${l['lot']}${l['peremption'] != null ? ' (${dateFr(depuisIso(l['peremption'] as String))})' : ''} : ${l['quantite']}').join(' ; '),
+      final alerte = q <= 0 ? 'Rupture' : (q <= (p['stock_minimum'] as int) && (p['stock_minimum'] as int) > 0 ? 'Stock bas' : '');
+      if (alerte.isNotEmpty) bas++;
+      totalValeur += q * c;
+      parCategorie.putIfAbsent((p['categorie'] as String?)?.isNotEmpty == true ? p['categorie'] as String : 'Autres', () => []).add([
+        '${p['designation']} ${p['dosage']}'.trim(),
+        Stocks.enBoites(p, q),
         q,
-        p['stock_minimum'],
         c,
         q * c,
-        q <= (p['stock_minimum'] as int) && (p['stock_minimum'] as int) > 0 ? 'Stock bas' : '',
+        p['prix_vente'],
+        alerte,
       ]);
     }
     return Rapport(
-      titre: 'État des stocks et valorisation',
-      periode: 'Au ${dateFr(depuisIso(date))}',
-      filtres: [_nomStock(stock), 'Valorisation au coût unitaire moyen pondéré (CUMP)'],
+      titre: 'État du stock',
+      periode: date == dateIso(b.maintenant) ? 'Au ${dateFr(depuisIso(date))} à ${heureFr(b.maintenant)}' : 'Au ${dateFr(depuisIso(date))}',
+      filtres: [_nomStock(stock), 'Valeur au coût moyen pondéré (CUMP) par unité de détail'],
       paysage: true,
       sections: [
-        Section(colonnes: const [
-          Colonne('Produit', poids: 2.4),
-          Colonne('Forme, dosage', poids: 1.2),
-          Colonne('Lots (péremption) : quantité', poids: 3),
-          Colonne('Quantité', type: TypeColonne.nombre, poids: 0.8),
-          Colonne('Minimum', type: TypeColonne.nombre, poids: 0.7),
-          Colonne('CUMP', type: TypeColonne.montant, poids: 0.8),
-          Colonne('Valeur', type: TypeColonne.montant),
-          Colonne('Alerte', poids: 0.8),
-        ], lignes: lignes, total: [
-          'TOTAL',
-          null,
-          null,
-          lignes.fold<int>(0, (t, l) => t + (l[3] as int)),
-          null,
-          null,
-          lignes.fold<int>(0, (t, l) => t + (l[6] as int)),
-          null
-        ]),
+        for (final e in parCategorie.entries)
+          Section(titre: e.key, colonnes: const [
+            Colonne('Produit', poids: 3),
+            Colonne('En stock', poids: 1.8),
+            Colonne('Unités', type: TypeColonne.nombre, poids: 0.7),
+            Colonne('Coût unitaire', type: TypeColonne.montant, poids: 0.8),
+            Colonne('Valeur', type: TypeColonne.montant),
+            Colonne('Prix de vente', type: TypeColonne.montant, poids: 0.8),
+            Colonne('Alerte', poids: 0.8),
+          ], lignes: e.value, total: [
+            'TOTAL',
+            null,
+            null,
+            null,
+            e.value.fold<int>(0, (t, l) => t + (l[4] as int)),
+            null,
+            null
+          ]),
+      ],
+      synthese: [
+        ('Produits', '${parCategorie.values.fold<int>(0, (t, l) => t + l.length)}'),
+        ('En rupture ou stock bas', '$bas'),
+        ('Valeur totale du stock', fcfa(totalValeur)),
       ],
     );
   }
+
 
   static Rapport mouvements(Base b, String? stock, Periode p, {List<String>? types}) {
     final l = b.lignes(
@@ -195,7 +205,7 @@ class EtatsHospitalisation {
     for (final o in b.lignes("SELECT donnees, date_op FROM operations WHERE type='stock_sortie' AND donnees LIKE ? AND uuid NOT IN (SELECT uuid_annule FROM annulations)",
         ['%"sejour":"$sejour"%'])) {
       for (final l in (jsonDecode(o['donnees'] as String)['lignes'] as List).cast<Map>()) {
-        lignes.add(['${l['designation']} (${dateFr(depuisIso(o['date_op'] as String))})', l['quantite'], l['prix'], (l['prix'] as int) * (l['quantite'] as int)]);
+        lignes.add(['${l['designation']} (${dateFr(depuisIso(o['date_op'] as String))})', l['quantite'], l['prix'], montantLigne(l)]);
       }
     }
     final reste = s['reste'] as int;

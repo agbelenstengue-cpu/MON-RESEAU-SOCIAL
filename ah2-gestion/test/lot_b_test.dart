@@ -81,7 +81,8 @@ void main() {
     expect(-Moteur.solde(b, 'CS', '4011', tiers: f), 100 * 80 + 50 * 110 + 90 * 100 - 5000);
     // État des stocks : total = valeur calculée.
     final etat = EtatsStocks.etat(b, 'PHM', '2026-03-01');
-    expect(etat.sections.first.ligneTotal![6], Stocks.valeur(b, 'AMOX') + Stocks.valeur(b, 'PARA'));
+    expect(etat.sections.fold<int>(0, (t, x) => t + (x.ligneTotal![4] as int)), Stocks.valeur(b, 'AMOX') + Stocks.valeur(b, 'PARA'));
+    expect(etat.synthese.last.$2, fcfa(Stocks.valeur(b, 'AMOX') + Stocks.valeur(b, 'PARA')));
   });
 
   test('don en nature à la pharmacie : reçu par l’ONG (SYCEBNL) et transféré au centre', () {

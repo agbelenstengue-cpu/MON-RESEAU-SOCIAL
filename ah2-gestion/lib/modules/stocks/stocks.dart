@@ -18,6 +18,7 @@ import '../comptabilite/moteur.dart';
 import '../parametrage/parametrage.dart';
 import '../parametrage/referentiels.dart';
 import '../tresorerie/tresorerie.dart';
+import 'inventaire_pharmacie.dart';
 
 class LigneStock {
   final String produit;
@@ -26,7 +27,14 @@ class LigneStock {
   final String? peremption; // ISO
   final int coutUnitaire; // entrées
   final int? prix; // prix de vente unitaire (sorties facturées)
-  const LigneStock(this.produit, this.quantite, {this.lot, this.peremption, this.coutUnitaire = 0, this.prix});
+
+  /// Montant total de la ligne (vente en gros : nombre de boîtes x prix de
+  /// la boîte), réparti sur les lots sans arrondi.
+  final int? montant;
+
+  /// Libellé de la quantité vendue (ex. « 2 boîtes »).
+  final String? libelle;
+  const LigneStock(this.produit, this.quantite, {this.lot, this.peremption, this.coutUnitaire = 0, this.prix, this.montant, this.libelle});
 }
 
 class Stocks {
@@ -55,7 +63,12 @@ class Stocks {
           int stockMinimum = 0,
           String producteur = '',
           String origine = '',
-          String preparation = ''}) =>
+          String preparation = '',
+          String? categorie,
+          String? uniteGros,
+          int? contenance,
+          int? prixGros,
+          int? prixAchatGros}) =>
       Parametrage.modifier(s, 'stocks', 'produit:$code', () {
         final c = code.trim().toUpperCase();
         if (!RegExp(r'^[A-Z0-9][A-Z0-9_-]{1,19}$').hasMatch(c)) throw const RegleMetier('Code produit invalide (ex. AMOX500).');
@@ -68,7 +81,12 @@ class Stocks {
             'dosage=excluded.dosage, unite=excluded.unite, prix_vente=excluded.prix_vente, stock_minimum=excluded.stock_minimum, '
             'producteur=excluded.producteur, origine=excluded.origine, preparation=excluded.preparation, actif=1',
             [c, designation.trim(), stock, forme, dosage, unite, prixVente, stockMinimum, producteur, origine, preparation]);
-      }, nouveau: {'designation': designation, 'prix': prixVente});
+        if ((contenance ?? 1) < 1 || (prixGros ?? 0) < 0 || (prixAchatGros ?? 0) < 0) throw const RegleMetier('Contenance ou prix invalide.');
+        s.base.exec(
+            'UPDATE produits SET categorie=COALESCE(?,categorie), unite_gros=COALESCE(?,unite_gros), contenance=COALESCE(?,contenance), '
+            'prix_gros=COALESCE(?,prix_gros), prix_achat_gros=COALESCE(?,prix_achat_gros) WHERE code=?',
+            [categorie, uniteGros, contenance, prixGros, prixAchatGros, c]);
+      }, nouveau: {'designation': designation, 'prix': prixVente, 'prix_gros': ?prixGros});
 
   /// Prix du litre d'un remède (AE, SE…) : réservé au paramétrage (comptable).
   /// Le changement est daté dans le journal d'audit ; les quantités déjà
@@ -225,7 +243,7 @@ class Stocks {
         if (p['stock'] != stock) throw RegleMetier('${p['designation']} n’appartient pas à ce stock.');
         if (l.quantite <= 0 || l.coutUnitaire < 0) throw const RegleMetier('Quantité ou coût invalide.');
         if ((l.lot ?? '').trim().isEmpty) throw RegleMetier('Numéro de lot obligatoire pour ${p['designation']}.');
-        if (stock == 'PHM' && l.peremption == null) throw RegleMetier('Date de péremption obligatoire pour ${p['designation']}.');
+        if (stock == 'PHM' && origine != 'initial' && l.peremption == null) throw RegleMetier('Date de péremption obligatoire pour ${p['designation']}.');
       }
       final op = Operations.enregistrer(s, type: 'stock_entree', entite: 'CS', typePiece: 'ENT', donnees: {
         'stock': stock,
@@ -322,18 +340,26 @@ class Stocks {
         if (l.quantite <= 0) throw const RegleMetier('Quantité invalide.');
         final cout = cump(b, l.produit);
         final prix = l.prix ?? p['prix_vente'] as int;
-        for (final (lot, q) in repartirFefo(b, l.produit, l.quantite, lot: l.lot)) {
+        final repartition = repartirFefo(b, l.produit, l.quantite, lot: l.lot);
+        final totalLigne = !factureVente ? 0 : (l.montant ?? prix * l.quantite);
+        var reste = totalLigne;
+        for (var i = 0; i < repartition.length; i++) {
+          final (lot, q) = repartition[i];
+          final m = i == repartition.length - 1 ? reste : (totalLigne * q / l.quantite).round();
+          reste -= m;
           details.add({
             'produit': l.produit,
             'designation': p['designation'],
             'lot': lot,
             'quantite': q,
             'cout': cout,
-            'prix': factureVente ? prix : 0,
+            'prix': q == 0 ? 0 : (m / q).round(),
+            'montant': m,
+            if (l.libelle != null) 'vente': l.libelle,
           });
         }
       }
-      final total = details.fold<int>(0, (t, d) => t + (d['prix'] as int) * (d['quantite'] as int));
+      final total = details.fold<int>(0, (t, d) => t + montantLigne(d));
       final typePiece = type == 'vente' ? (mode == Modes.credit ? 'FAC' : 'REC') : (factureVente ? 'FAC' : 'SOR');
       return Operations.enregistrer(s, type: 'stock_sortie', entite: 'CS', typePiece: typePiece, donnees: {
         'stock': stock,
@@ -378,6 +404,78 @@ class Stocks {
       return Operations.enregistrer(s,
           type: 'inventaire_stock', entite: 'CS', typePiece: 'INV', donnees: {'stock': stock, 'lignes': lignes, 'observation': observation});
     });
+  }
+
+  /// Inventaire d'un produit : la quantité réellement comptée (en unités de
+  /// détail) remplace celle du logiciel. Sans stock connu, c'est un stock de
+  /// départ ; sinon l'écart est enregistré comme écart d'inventaire.
+  static Operation? fixerQuantite(Session s, {required String produit, required int quantite, int? coutUnitaire, String? observation}) {
+    final b = s.base;
+    return b.transaction(() {
+      if (quantite < 0) throw const RegleMetier('Quantité négative.');
+      final p = Stocks.produit(b, produit);
+      final actuelle = quantiteActuelle(b, produit);
+      if (actuelle == quantite) return null;
+      final cout = coutUnitaire ??
+          ((p['prix_achat_gros'] as int) > 0 ? ((p['prix_achat_gros'] as int) / ((p['contenance'] as int?) ?? 1)).round() : cump(b, produit));
+      if (quantite > actuelle && lots(b, produit).isEmpty) {
+        return entrer(s, stock: p['stock'] as String, origine: 'initial', lignes: [
+          LigneStock(produit, quantite - actuelle, lot: 'INV-${dateIso(b.maintenant)}', coutUnitaire: cout),
+        ]);
+      }
+      // Répartition de la quantité comptée sur les lots (les plus récents gardés en premier).
+      final ls = lots(b, produit).reversed.toList();
+      var reste = quantite;
+      final comptes = <(String, String), int>{};
+      for (final l in ls) {
+        final q = (l['quantite'] as int) < reste ? l['quantite'] as int : reste;
+        comptes[(produit, l['lot'] as String)] = q;
+        reste -= q;
+      }
+      if (reste > 0) {
+        final premier = ls.first['lot'] as String;
+        comptes[(produit, premier)] = comptes[(produit, premier)]! + reste;
+      }
+      return inventorier(s, stock: p['stock'] as String, comptes: comptes, observation: observation ?? 'Inventaire du ${dateFr(b.maintenant)}');
+    });
+  }
+
+  /// Crée les produits de la liste d'inventaire de la pharmacie (sans
+  /// quantité : elles sont validées ensuite dans l'écran d'inventaire).
+  static int importerListePharmacie(Session s) {
+    final b = s.base;
+    var n = 0;
+    b.transaction(() {
+      var i = 1;
+      for (final (cat, des, dos, ug, c, ud, _) in inventairePharmacie) {
+        if (b.valeur('SELECT 1 FROM produits WHERE designation=? AND dosage=?', [des, dos]) != null) continue;
+        while (b.valeur('SELECT 1 FROM produits WHERE code=?', ['PH${i.toString().padLeft(3, '0')}']) != null) {
+          i++;
+        }
+        enregistrerProduit(s,
+            code: 'PH${i.toString().padLeft(3, '0')}', designation: des, stock: 'PHM', dosage: dos, unite: ud, categorie: cat, uniteGros: ug, contenance: c);
+        n++;
+      }
+    });
+    return n;
+  }
+
+  /// Quantité proposée par la liste d'inventaire pour un produit.
+  static int? quantiteListe(String designation, String dosage) {
+    for (final x in inventairePharmacie) {
+      if (x.$2 == designation && x.$3 == dosage) return x.$7;
+    }
+    return null;
+  }
+
+  static int quantiteActuelle(Base b, String produit) => quantite(b, produit);
+
+  /// « 3 boîtes + 4 plaquettes » à partir d'une quantité en unités de détail.
+  static String enBoites(Ligne p, int q) {
+    final c = (p['contenance'] as int?) ?? 1;
+    if (c <= 1) return '$q ${p['unite']}${q > 1 && !(p['unite'] as String).endsWith('s') ? 's' : ''}';
+    final boites = q ~/ c, det = q % c;
+    return [if (boites > 0) '$boites ${p['unite_gros']}${boites > 1 ? 's' : ''}', if (det > 0 || boites == 0) '$det ${p['unite']}${det > 1 ? 's' : ''}'].join(' + ');
   }
 
   static Operation reglerFournisseur(Session s, {required String fournisseur, required int montant, required String mode, String? reference}) {
@@ -431,6 +529,9 @@ class Stocks {
     Operations.declarer(_DistributionRemede());
   }
 }
+
+/// Montant facturé d'une ligne de sortie (exact pour les ventes en gros).
+int montantLigne(Map l) => (l['montant'] as int?) ?? (l['prix'] as int) * (l['quantite'] as int);
 
 void _mouvement(Base b, Operation op, int rang, Map l, int quantite, String type, {String? reference}) => b.exec(
     'INSERT INTO mouvements_stock(uuid_op, rang, produit, lot, peremption, date, horodatage, quantite, cout_unitaire, type, reference) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
@@ -544,7 +645,7 @@ class _Sortie extends TypeOperation {
     final total = op.d<int>('total');
     if (op.d<bool>('facturer') && total > 0) {
       final detail = [
-        for (final l in lignes) LigneMontant((l['prix'] as int) * (l['quantite'] as int), variables: {'produit': m[4]}, activite: m[5])
+        for (final l in lignes) LigneMontant(montantLigne(l), variables: {'produit': m[4]}, activite: m[5])
       ];
       final lib = '${m[0]} : ${lignes.map((l) => l['designation']).toSet().join(', ')} ${op.piece}';
       if (op.d('mode') == Modes.credit) {
@@ -563,7 +664,7 @@ class _Sortie extends TypeOperation {
         base.exec(
             'INSERT INTO consommations(uuid_op, dossier, sejour, patient, produit, designation, quantite, unite, cout, montant, facture, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
             [op.uuid, dossier, sejour, op.d('patient'), l['produit'], l['designation'], l['quantite'], unites[l['produit']] ?? 'unité',
-              (l['quantite'] as int) * (l['cout'] as int), op.d<bool>('facturer') ? (l['prix'] as int) * (l['quantite'] as int) : 0,
+              (l['quantite'] as int) * (l['cout'] as int), op.d<bool>('facturer') ? montantLigne(l) : 0,
               op.d<bool>('facturer') ? 1 : 0, op.dateOp]);
       }
     }
