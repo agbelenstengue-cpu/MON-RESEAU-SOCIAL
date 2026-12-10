@@ -12,6 +12,7 @@ import '../etat_app.dart';
 import '../theme.dart';
 import '../widgets/commun.dart';
 import '../widgets/formulaire.dart';
+import 'tableau_bord.dart' show releveCaisseDuJour;
 import '../widgets/pdf_ui.dart';
 import '../widgets/piece_jointe.dart';
 
@@ -94,6 +95,8 @@ class _EcranCaisseState extends State<EcranCaisse> {
           FilledButton.icon(onPressed: () => nouvelleDepense(context, entite: _entite), icon: const Icon(Icons.receipt_long), label: const Text('Nouvelle dépense')),
         if (s.peut('caisse', 'creer'))
           OutlinedButton.icon(onPressed: () => _virement(context), icon: const Icon(Icons.swap_horiz), label: const Text('Mouvement interne')),
+        OutlinedButton.icon(
+            onPressed: () => releveCaisseDuJour(context), icon: const Icon(Icons.receipt_outlined), label: const Text('Entrées et sorties du jour')),
         if (s.peut('caisse', 'creer'))
           OutlinedButton.icon(onPressed: () => _transfert(context), icon: const Icon(Icons.compare_arrows), label: const Text('Transfert Medical Center et ONG')),
         if (s.peut('caisse', 'creer') && _selection != null)

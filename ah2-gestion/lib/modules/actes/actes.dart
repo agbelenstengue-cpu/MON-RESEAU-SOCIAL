@@ -145,6 +145,45 @@ class Actes {
     return Operations.enregistrer(s, type: 'acte_statut', entite: op.entite, donnees: {'acte': uuidActe, 'statut': statut});
   }
 
+  /// Remet un acte (examen) à la bonne date, par exemple celle de la
+  /// demande : l'acte enregistré au mauvais jour est annulé (motif tracé) et
+  /// refait à l'identique à la date choisie, avec sa propre pièce.
+  static Operation redater(Session s, String uuidActe, String date, {String motif = 'Remis à la date de la demande'}) {
+    final b = s.base;
+    return b.transaction(() {
+      final op = Operations.lire(b, uuidActe) ?? (throw const RegleMetier('Acte introuvable.'));
+      if (op.type != 'acte') throw const RegleMetier('Seul un acte peut changer de date.');
+      if (Operations.estAnnulee(b, uuidActe)) throw const RegleMetier('Cet acte est déjà annulé.');
+      if (date == op.dateOp) throw const RegleMetier('L’acte est déjà à cette date.');
+      if (date.compareTo(dateIso(b.maintenantReel)) > 0) throw const RegleMetier('La date ne peut pas être dans le futur.');
+      final d = op.donnees;
+      final statut = b.valeur('SELECT statut FROM actes WHERE uuid_op=? LIMIT 1', [uuidActe]) as String? ?? (d['statut'] as String? ?? 'realise');
+      Operations.annuler(s, uuidActe, '$motif : refait au ${dateFr(depuisIso(date))}');
+      final ancienne = b.dateSaisie;
+      b.dateSaisie = date;
+      try {
+        return enregistrer(s,
+            activite: d['activite'] as String,
+            actes: [
+              for (final l in (d['lignes'] as List).cast<Map>()) DemandeActe(l['code'] as String, quantite: l['quantite'] as int, remise: (l['remise'] as int?) ?? 0)
+            ],
+            mode: d['mode'] as String,
+            patient: d['patient'] as String?,
+            reference: d['reference'] as String?,
+            motifGratuite: d['motif_gratuite'] as String?,
+            motifRemise: d['motif_remise'] as String?,
+            praticien: d['praticien'] as String?,
+            organismePec: d['organisme_pec'] as String?,
+            prescripteur: d['prescripteur'] as String?,
+            statut: statut,
+            client: d['client'] as String?,
+            accordResponsable: true);
+      } finally {
+        b.dateSaisie = ancienne;
+      }
+    });
+  }
+
   static Operation marquerRealise(Session s, String uuidActe) => changerStatut(s, uuidActe, 'realise');
 
   /// Créance d'un patient (ou organisme) : calculée depuis la comptabilité.

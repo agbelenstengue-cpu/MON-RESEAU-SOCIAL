@@ -264,6 +264,8 @@ class _ActionsDuJour extends StatelessWidget {
           action(Icons.local_drink_outlined, 'Servir les remèdes', () => servirRemedes(context)),
         if (s.peut('rapports', 'voir')) action(Icons.summarize_outlined, 'Compte rendu du soir', () => ouvrirCompteRendu(context)),
         if (s.peut('rapports', 'voir')) action(Icons.show_chart, 'Statistiques', () => nav.ouvrir('statistiques')),
+        if (s.peut('caisse', 'voir') || s.peut('rapports', 'voir'))
+          action(Icons.receipt_outlined, 'Entrées et sorties d’argent du jour', () => releveCaisseDuJour(context)),
         if (s.peut('stocks', 'voir'))
           action(Icons.inventory_outlined, 'État du stock maintenant',
               () => afficherPdf(context, () => Documents.rapport(b, EtatsStocks.etat(b, 'PHM', dateIso(b.maintenant))), 'État du stock')),
@@ -344,4 +346,15 @@ class _Suivi extends StatelessWidget {
       ]),
     );
   }
+}
+
+
+/// Relevé simple des encaissements et décaissements d'une journée (gros caractères).
+Future<void> releveCaisseDuJour(BuildContext context) async {
+  final b = Etat.lire(context).base!;
+  final d = await showDatePicker(
+      context: context, initialDate: b.maintenant, firstDate: DateTime(2020), lastDate: b.maintenant, helpText: 'Relevé des entrées et sorties du');
+  if (d == null || !context.mounted) return;
+  final r = EtatsVentes.encaissementsDecaissements(b, dateIso(d));
+  await afficherPdf(context, () => Documents.rapport(b, r), r.nomFichier);
 }

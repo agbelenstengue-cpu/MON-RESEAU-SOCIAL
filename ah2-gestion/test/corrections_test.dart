@@ -382,4 +382,23 @@ void main() {
     expect(Accords.duJour(b, '2026-12-10').length, 4);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
   });
+
+  test('examen remis à la date de sa demande ; relevé des encaissements et décaissements du jour', () {
+    final env = Environnement(debut: DateTime(2026, 12, 10, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    final op = Actes.enregistrer(c, activite: 'LAB', actes: const [DemandeActe('LAB-GS')], mode: Modes.especes, client: 'Mme A', statut: 'demande');
+    Tresorerie.depense(c, entite: 'CS', beneficiaire: 'ENEO', nature: 'ELEC', montant: 500, tresorerie: 'CS-CAISSE');
+    final refait = Actes.redater(c, op.uuid, '2026-12-08');
+    expect(refait.dateOp, '2026-12-08');
+    expect(b.valeur('SELECT statut FROM actes WHERE uuid_op=?', [refait.uuid]), 'demande');
+    expect(b.valeur('SELECT client FROM actes WHERE uuid_op=?', [refait.uuid]), 'Mme A');
+    expect(EtatsVentes.releve(b, const Periode('2026-12-10', '2026-12-10')).sections.first.lignes, isEmpty);
+    expect(EtatsVentes.releve(b, const Periode('2026-12-08', '2026-12-08')).sections.first.lignes.length, 1);
+    final r = EtatsVentes.encaissementsDecaissements(b, '2026-12-08');
+    expect(r.sections.first.lignes.single[2], contains('Groupe sanguin'));
+    expect(r.zoom, greaterThan(1));
+    expect(EtatsVentes.encaissementsDecaissements(b, '2026-12-10').sections[1].lignes.length, 2, reason: 'dépense et annulation de l’ancien examen');
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
 }

@@ -189,12 +189,12 @@ class Documents {
     );
   }
 
-  static pw.Widget _synthese(String titre, List<(String, String)> lignes, {double largeur = 220}) => pw.Container(
+  static pw.Widget _synthese(String titre, List<(String, String)> lignes, {double largeur = 220, double z = 1}) => pw.Container(
         width: largeur,
         padding: const pw.EdgeInsets.all(8),
         decoration: pw.BoxDecoration(border: pw.Border.all(color: _bord), borderRadius: pw.BorderRadius.circular(3)),
         child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-          pw.Text(titre, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+          pw.Text(titre, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10 * z)),
           pw.SizedBox(height: 4),
           for (var i = 0; i < lignes.length; i++)
             pw.Container(
@@ -203,8 +203,8 @@ class Documents {
                   ? const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: _bord)))
                   : null,
               child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                pw.Text(lignes[i].$1, style: pw.TextStyle(fontSize: 9, fontWeight: i == lignes.length - 1 ? pw.FontWeight.bold : null)),
-                pw.Text(lignes[i].$2, style: pw.TextStyle(fontSize: 9, fontWeight: i == lignes.length - 1 ? pw.FontWeight.bold : null)),
+                pw.Text(lignes[i].$1, style: pw.TextStyle(fontSize: 9 * z, fontWeight: i == lignes.length - 1 ? pw.FontWeight.bold : null)),
+                pw.Text(lignes[i].$2, style: pw.TextStyle(fontSize: 9 * z, fontWeight: i == lignes.length - 1 ? pw.FontWeight.bold : null)),
               ]),
             ),
         ]),
@@ -568,11 +568,11 @@ class Documents {
     pw.Widget tableau(Section s) {
       final t = s.ligneTotal;
       pw.Widget cel(Object? v, Colonne c, {bool gras = false, bool entete = false}) => pw.Padding(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2.5),
+            padding: pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2.5 * r.zoom),
             child: pw.Text(entete ? c.titre : cellule(v, c.type),
                 textAlign: c.aDroite ? pw.TextAlign.right : pw.TextAlign.left,
                 style: pw.TextStyle(
-                    fontSize: entete ? 7.5 : 8,
+                    fontSize: (entete ? 7.5 : 8) * r.zoom,
                     color: entete ? PdfColors.white : null,
                     fontWeight: gras || entete ? pw.FontWeight.bold : null)),
           );
@@ -605,9 +605,9 @@ class Documents {
       footer: (c) => _pied(c, r.titre),
       build: (c) => [
         pw.SizedBox(height: 10),
-        pw.Center(child: pw.Text(r.titre.toUpperCase(), style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold))),
+        pw.Center(child: pw.Text(r.titre.toUpperCase(), style: pw.TextStyle(fontSize: 13 * (r.zoom > 1 ? 1.25 : 1), fontWeight: pw.FontWeight.bold))),
         pw.SizedBox(height: 4),
-        pw.Center(child: pw.Text(r.periode, style: const pw.TextStyle(fontSize: 10))),
+        pw.Center(child: pw.Text(r.periode, style: pw.TextStyle(fontSize: 10 * (r.zoom > 1 ? 1.3 : 1)))),
         for (final f in r.filtres) pw.Center(child: pw.Text(f, style: const pw.TextStyle(fontSize: 9))),
         pw.Center(child: pw.Text('Édité le ${dateFr(genere)} à ${heureFr(genere)}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700))),
         if (r.note != null) ...[
@@ -621,7 +621,7 @@ class Documents {
         for (final s in r.sections) ...[
           pw.SizedBox(height: 10),
           if (s.titre != null)
-            pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4), child: pw.Text(s.titre!, style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold))),
+            pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4), child: pw.Text(s.titre!, style: pw.TextStyle(fontSize: 10.5 * (r.zoom > 1 ? 1.25 : 1), fontWeight: pw.FontWeight.bold))),
           if (s.lignes.isEmpty)
             pw.Text('Aucune donnée pour cette période.', style: const pw.TextStyle(fontSize: 9))
           else
@@ -629,7 +629,7 @@ class Documents {
         ],
         if (r.synthese.isNotEmpty) ...[
           pw.SizedBox(height: 10),
-          pw.Align(alignment: pw.Alignment.centerRight, child: _synthese('Synthèse', r.synthese, largeur: 260)),
+          pw.Align(alignment: pw.Alignment.centerRight, child: _synthese('Synthèse', r.synthese, largeur: 260 * r.zoom, z: r.zoom)),
         ],
         if (r.signatures.isNotEmpty) ...[
           pw.SizedBox(height: 18),

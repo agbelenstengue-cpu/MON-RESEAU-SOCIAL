@@ -63,6 +63,9 @@ class Rapport {
   final bool paysage;
   final List<String> signatures;
 
+  /// Taille des caractères du tableau (1 = normale ; 1.5 = gros caractères).
+  final double zoom;
+
   Rapport({
     required this.titre,
     this.entite = 'CS',
@@ -73,6 +76,7 @@ class Rapport {
     this.synthese = const [],
     this.paysage = false,
     this.signatures = const [],
+    this.zoom = 1,
   });
 
   String get nomFichier =>

@@ -11,6 +11,64 @@ import '../noyau/outils.dart';
 import 'modele.dart';
 
 class EtatsVentes {
+  /// Relevé journalier simple : chaque encaissement et chaque décaissement
+  /// de la journée, en gros caractères, avec les totaux et les soldes.
+  static Rapport encaissementsDecaissements(Base b, String date, {String? entite}) {
+    final mvts = b.lignes(
+        'SELECT m.*, t.libelle AS compte, t.entite FROM mouvements_tresorerie m JOIN tresoreries t ON t.id=m.tresorerie '
+        "WHERE m.date=? ${entite != null ? 'AND t.entite=?' : ''} ORDER BY m.horodatage, m.id",
+        [date, ?entite]);
+    String libelle(Ligne m) {
+      final op = m['uuid_op'] == null ? null : b.ligne('SELECT type, donnees FROM operations WHERE uuid=?', [m['uuid_op']]);
+      if (op != null && op['type'] == 'acte') {
+        final d = jsonDecode(op['donnees'] as String) as Map;
+        final actes = (d['lignes'] as List).cast<Map>().map((l) => l['libelle']).join(', ');
+        return '$actes${d['client'] != null ? ' (${d['client']})' : ''}';
+      }
+      return m['libelle'] as String;
+    }
+
+    final entrees = [for (final m in mvts) if ((m['montant'] as int) > 0) m];
+    final sorties = [for (final m in mvts) if ((m['montant'] as int) < 0) m];
+    List<Object?> ligne(Ligne m) => [
+          heureFr(DateTime.parse(m['horodatage'] as String)),
+          m['piece'] ?? '',
+          libelle(m),
+          '${m['compte']}${entite == null ? ' (${m['entite'] == 'CS' ? 'MC' : 'ONG'})' : ''}',
+          (m['montant'] as int).abs(),
+        ];
+    const colonnes = [
+      Colonne('Heure', poids: 0.7),
+      Colonne('Pièce', poids: 1.6),
+      Colonne('Libellé', poids: 3.4),
+      Colonne('Caisse ou compte', poids: 1.6),
+      Colonne('Montant', type: TypeColonne.montant),
+    ];
+    final te = entrees.fold<int>(0, (t, m) => t + (m['montant'] as int));
+    final ts = sorties.fold<int>(0, (t, m) => t - (m['montant'] as int));
+    final tresos = b.lignes("SELECT * FROM tresoreries WHERE actif=1 ${entite != null ? 'AND entite=?' : ''} ORDER BY entite, centrale DESC, id", [?entite]);
+    return Rapport(
+      titre: 'Encaissements et décaissements',
+      periode: 'Journée du ${dateFr(depuisIso(date))}',
+      zoom: 1.5,
+      sections: [
+        Section(titre: 'Encaissements (argent entré)', colonnes: colonnes, lignes: [for (final m in entrees) ligne(m)]),
+        Section(titre: 'Décaissements (argent sorti)', colonnes: colonnes, lignes: [for (final m in sorties) ligne(m)]),
+        Section(titre: 'Soldes en fin de journée', colonnes: const [Colonne('Caisse ou compte', poids: 3), Colonne('Solde', type: TypeColonne.montant)], lignes: [
+          for (final t in tresos)
+            if (Tresorerie.solde(b, t['id'] as String, jusquau: date) != 0 || t['centrale'] == 1)
+              ['${t['libelle']} (${t['entite'] == 'CS' ? 'Medical Center' : 'ONG'})', Tresorerie.solde(b, t['id'] as String, jusquau: date)]
+        ]),
+      ],
+      synthese: [
+        ('Total encaissé', fcfa(te)),
+        ('Total décaissé', fcfa(ts)),
+        ('Différence de la journée', fcfa(te - ts)),
+      ],
+      signatures: const ['Le caissier', 'Le comptable'],
+    );
+  }
+
   /// Situation des kiosques : argent remis, achats, versements, résultat,
   /// argent restant au kiosque ; puis le détail de chaque kiosque.
   static Rapport kiosques(Base b, Periode p) {

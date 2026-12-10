@@ -289,6 +289,22 @@ class _ExamensDuJourState extends State<_ExamensDuJour> {
                 trailing: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   Pastille(Actes.statuts[l['statut']] ?? '${l['statut']}',
                       couleur: switch (l['statut']) { 'demande' => Couleurs.stable, 'realise' => Couleurs.primaire, _ => Couleurs.hausse }),
+                  if (s.peut('retroactif', 'creer'))
+                    IconButton(
+                      tooltip: 'Changer la date (date de la demande)',
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                            context: context,
+                            helpText: 'Date de la demande',
+                            initialDate: jour.subtract(const Duration(days: 1)),
+                            firstDate: DateTime(2020),
+                            lastDate: b.maintenantReel);
+                        if (d == null || !context.mounted) return;
+                        executer(context, () => Actes.redater(s, l['uuid_op'] as String, dateIso(d)),
+                            succes: 'Examen remis au ${dateFr(d)} (l’encaissement compte désormais pour ce jour-là).');
+                      },
+                    ),
                   if (s.peut('actes', 'creer') && l['statut'] != 'remis')
                     IconButton(
                       tooltip: l['statut'] == 'demande' ? 'Marquer réalisé' : 'Résultat remis',
