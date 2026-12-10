@@ -3,6 +3,8 @@
 /// suivre ce qui reste au kiosque et le résultat.
 library;
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../modules/kiosques/kiosques.dart';
@@ -60,6 +62,12 @@ class _EcranKiosquesState extends State<EcranKiosques> {
         () {
           final code = k['code'] as String;
           final x = Kiosques.situation(b, code, p.du, p.au);
+          final v = Kiosques.aVerser(b, code);
+          final glace = code == 'KIOSQG' || (k['libelle'] as String).toLowerCase().contains('glace');
+          final recents = b.lignes(
+              "SELECT uuid, type, date_op, piece, donnees FROM operations WHERE type IN ('kiosque_remise','kiosque_versement') "
+              "AND json_extract(donnees,'\$.kiosque')=? AND uuid NOT IN (SELECT uuid_annule FROM annulations) ORDER BY seq DESC LIMIT 6",
+              [code]);
           Widget chiffre(String l, int v, {Color? c}) => Padding(
                 padding: const EdgeInsets.only(right: 22, bottom: 6),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -90,21 +98,64 @@ class _EcranKiosquesState extends State<EcranKiosques> {
                   chiffre('Versements reçus', x['verse']!, c: Couleurs.hausse),
                   chiffre('Résultat', x['resultat']!, c: x['resultat']! < 0 ? Couleurs.baisse : Couleurs.hausse),
                   chiffre('Argent encore au kiosque', x['en_main']!),
+                  if (v['attendu']! > 0) chiffre('Reste à verser (marchandise confiée)', v['reste']!, c: v['reste']! > 0 ? Couleurs.stable : Couleurs.hausse),
                 ]),
+                if (recents.isNotEmpty) ...[
+                  const Divider(),
+                  for (final o in recents)
+                    () {
+                      final d = jsonDecode(o['donnees'] as String) as Map;
+                      final remise = o['type'] == 'kiosque_remise';
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(remise ? Icons.icecream_outlined : Icons.savings_outlined, size: 20),
+                        title: Text(remise
+                            ? 'Confié : ${d['quantite']} ${d['unite']} de ${d['designation']} (à verser ${fcfa(d['attendu'] as int)})'
+                            : 'Versé : ${fcfa(d['montant'] as int)}${(d['periode'] as String?)?.isNotEmpty == true ? ' · ${d['periode']}' : ''}'),
+                        subtitle: Text(dateFr(depuisIso(o['date_op'] as String))),
+                        trailing: ok && peutAnnuler(context, o['uuid'] as String)
+                            ? IconButton(
+                                tooltip: 'Supprimer (erreur de saisie)',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => annulerOperation(context, o['uuid'] as String))
+                            : null,
+                      );
+                    }(),
+                ],
                 if (ok) ...[
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.icon(
                       icon: const Icon(Icons.savings_outlined),
                       label: const Text('Versement reçu'),
-                      onPressed: () => formulaire(context, 'Versement de ${k['libelle']}', const [
-                        Champ('montant', 'Montant versé (FCFA)', nombre: true),
-                        Champ('periode', 'Pour (ex. ventes du jour, semaine du 24 au 29)'),
-                        Champ('par', 'Versé par (cuisinière)'),
+                      onPressed: () => formulaire(context, 'Versement de ${k['libelle']}', [
+                        Champ('montant', 'Montant versé (FCFA)', nombre: true,
+                            aide: v['reste']! > 0 ? 'Reste à verser : ${fcfa(v['reste']!)}' : null),
+                        const Champ('periode', 'Pour (ex. ventes du jour, semaine du 24 au 29)'),
+                        const Champ('par', 'Versé par'),
                       ], (c, v) => reussir(
                           c,
                           () => Kiosques.verser(s, kiosque: code, montant: int.tryParse(v['montant']!) ?? 0, periode: v['periode']!, versePar: v['par']!),
                           succes: 'Versement enregistré dans la caisse principale.')),
+                    ),
+                    OutlinedButton.icon(
+                      icon: Icon(glace ? Icons.icecream_outlined : Icons.inventory_2_outlined),
+                      label: Text(glace ? 'Crème remise' : 'Marchandise confiée'),
+                      onPressed: () => formulaire(context, 'Marchandise confiée à ${k['libelle']}', [
+                        Champ('designation', 'Quoi', initial: glace ? 'Crème glacée' : ''),
+                        Champ('quantite', 'Quantité (ex. 1 ou 0,5)', initial: '1'),
+                        Champ('unite', 'Unité', initial: glace ? 'kg' : 'unité'),
+                        Champ('prix', 'Prix de vente par unité (FCFA)', nombre: true, initial: glace ? '12000' : ''),
+                      ], (c, v) => reussir(
+                          c,
+                          () => Kiosques.confier(s,
+                              kiosque: code,
+                              designation: v['designation']!,
+                              quantite: double.tryParse(v['quantite']!.replaceAll(',', '.')) ?? 0,
+                              unite: v['unite']!,
+                              prixUnitaire: int.tryParse(v['prix']!) ?? 0),
+                          succes: 'Enregistré : le montant à verser est suivi jusqu’à ce qu’il soit soldé.')),
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.shopping_basket_outlined),

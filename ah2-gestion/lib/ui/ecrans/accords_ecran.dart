@@ -162,9 +162,9 @@ class _EcranAccordsState extends State<EcranAccords> {
                 subtitle: Text('${libelleAccord(a)} · ${a['services']}\nMotif : ${a['motif']}'),
                 isThreeLine: true,
                 trailing: peutAnnuler(context, a['uuid_op'] as String)
-                    ? IconButton(
-                        tooltip: 'Annuler (erreur de saisie)',
-                        icon: const Icon(Icons.block_outlined),
+                    ? TextButton.icon(
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Supprimer'),
                         onPressed: () => annulerOperation(context, a['uuid_op'] as String),
                       )
                     : null,

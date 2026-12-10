@@ -23,11 +23,13 @@ class EtatsVentes {
         Colonne('Versements', type: TypeColonne.montant),
         Colonne('Résultat', type: TypeColonne.montant),
         Colonne('Reste au kiosque', type: TypeColonne.montant),
+        Colonne('Reste à verser', type: TypeColonne.montant),
       ], lignes: [
         for (final k in ks)
           () {
             final x = Kiosques.situation(b, k['code'] as String, p.du, p.au);
-            return [k['libelle'], x['remis'], x['achats'], x['verse'], x['resultat'], x['en_main']];
+            final v = Kiosques.aVerser(b, k['code'] as String, jusquau: p.au);
+            return [k['libelle'], x['remis'], x['achats'], x['verse'], x['resultat'], x['en_main'], v['reste']];
           }()
       ]),
     ];
@@ -42,6 +44,14 @@ class EtatsVentes {
             "SELECT date, piece, motif, beneficiaire, montant FROM depenses WHERE activite=? AND date BETWEEN ? AND ? AND annule=0 AND statut='payee' ORDER BY date",
             [code, p.du, p.au]))
           [d['date'], d['piece'], 'Achat : ${d['motif']} (${d['beneficiaire']})', null, d['montant'], null],
+        for (final o in b.lignes(
+            "SELECT date_op, piece, donnees FROM operations WHERE type='kiosque_remise' AND json_extract(donnees,'\$.kiosque')=? "
+            'AND date_op BETWEEN ? AND ? AND uuid NOT IN (SELECT uuid_annule FROM annulations) ORDER BY date_op',
+            [code, p.du, p.au]))
+          () {
+            final d = jsonDecode(o['donnees'] as String) as Map;
+            return [o['date_op'], '', 'Confié : ${d['quantite']} ${d['unite']} de ${d['designation']} à ${fcfa(d['prix'] as int)} (à verser ${fcfa(d['attendu'] as int)})', null, null, null];
+          }(),
         for (final o in b.lignes(
             "SELECT date_op, piece, donnees FROM operations WHERE type='kiosque_versement' AND json_extract(donnees,'\$.kiosque')=? "
             'AND date_op BETWEEN ? AND ? AND uuid NOT IN (SELECT uuid_annule FROM annulations) ORDER BY date_op',

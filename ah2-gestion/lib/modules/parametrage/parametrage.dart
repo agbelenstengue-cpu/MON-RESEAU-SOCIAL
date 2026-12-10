@@ -188,7 +188,7 @@ class Parametrage {
       }
       // Deux kiosques de restauration (renommables, d'autres peuvent être ajoutés).
       if (base.valeur("SELECT 1 FROM entites WHERE code='CS'") != null) {
-        for (final (code, nom) in const [('KIOSQ1', 'Kiosque 1'), ('KIOSQ2', 'Kiosque 2')]) {
+        for (final (code, nom) in const [('KIOSQ1', 'Kiosque 1'), ('KIOSQ2', 'Kiosque 2'), ('KIOSQG', 'Service de glace')]) {
           base.exec("INSERT OR IGNORE INTO activites(code, libelle, entite, service, type_releve) VALUES (?,?,'CS',0,'actes')", [code, nom]);
           base.exec(
               "INSERT OR IGNORE INTO tresoreries(id, entite, type, libelle, compte, journal, centrale) VALUES (?,'CS','caisse',?,'5712','CA1',0)",

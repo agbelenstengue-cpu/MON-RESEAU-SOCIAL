@@ -78,6 +78,37 @@ class Kiosques {
     });
   }
 
+  /// Marchandise confiée à vendre (ex. 1 kg de crème glacée à 12 000 FCFA le
+  /// kg) : la vendeuse doit en verser le prix, en une ou plusieurs fois.
+  static Operation confier(Session s, {required String kiosque, required String designation, required double quantite, String unite = 'kg', required int prixUnitaire}) {
+    final k = _kiosque(s.base, kiosque);
+    if (quantite <= 0 || prixUnitaire <= 0) throw const RegleMetier('Quantité et prix doivent être positifs.');
+    if (designation.trim().isEmpty) throw const RegleMetier('Indiquez ce qui est confié.');
+    return Operations.enregistrer(s, type: 'kiosque_remise', entite: 'CS', donnees: {
+      'kiosque': kiosque,
+      'libelle': k['libelle'],
+      'designation': designation.trim(),
+      'quantite': quantite,
+      'unite': unite.trim().isEmpty ? 'kg' : unite.trim(),
+      'prix': prixUnitaire,
+      'attendu': (quantite * prixUnitaire).round(),
+    });
+  }
+
+  /// Montant attendu de tout ce qui a été confié, versé, et reste à verser (depuis le début).
+  static Map<String, int> aVerser(Base b, String kiosque, {String? jusquau}) {
+    final au = jusquau ?? dateIso(b.maintenant);
+    final attendu = b.entier(
+        "SELECT COALESCE(SUM(json_extract(donnees,'\$.attendu')),0) FROM operations WHERE type='kiosque_remise' "
+        "AND json_extract(donnees,'\$.kiosque')=? AND date_op<=? AND uuid NOT IN (SELECT uuid_annule FROM annulations)",
+        [kiosque, au]);
+    final verse = b.entier(
+        "SELECT COALESCE(SUM(json_extract(donnees,'\$.montant')),0) FROM operations WHERE type='kiosque_versement' "
+        "AND json_extract(donnees,'\$.kiosque')=? AND date_op<=? AND uuid NOT IN (SELECT uuid_annule FROM annulations)",
+        [kiosque, au]);
+    return {'attendu': attendu, 'verse': verse, 'reste': attendu - verse};
+  }
+
   /// Situation d'un kiosque sur une période.
   static Map<String, int> situation(Base b, String kiosque, String du, String au) {
     final caisse = 'CS-$kiosque';
@@ -99,7 +130,10 @@ class Kiosques {
     };
   }
 
-  static void declarer() => Operations.declarer(_Versement());
+  static void declarer() {
+    Operations.declarer(_Versement());
+    Operations.declarer(_Remise());
+  }
 }
 
 class _Versement extends TypeOperation {
@@ -117,4 +151,17 @@ class _Versement extends TypeOperation {
     Moteur.generer(base, op, 'kiosque_versement', total: m, variables: Tresorerie.variables(base, t), activite: op.d('kiosque'), libelle: lib);
     Tresorerie.mouvement(base, op, t, m, lib);
   }
+}
+
+class _Remise extends TypeOperation {
+  @override
+  String get type => 'kiosque_remise';
+  @override
+  String get module => 'caisse';
+  @override
+  String get libelle => 'Marchandise confiée à vendre';
+  @override
+  bool get horsJournee => true;
+  @override
+  void appliquer(Base base, Operation op) {}
 }

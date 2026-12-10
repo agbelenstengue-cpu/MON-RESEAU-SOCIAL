@@ -43,6 +43,17 @@ class EcranVentes extends StatelessWidget {
       );
 }
 
+/// Un service qui porte le nom d'un produit en stock (ex. « Miel ») : vendu
+/// ainsi, il ne diminue pas le stock.
+String? _doublonProduit(Base b, String libelle) {
+  final mots = libelle.toLowerCase();
+  for (final p in b.lignes("SELECT designation FROM produits WHERE actif=1 AND stock IN ('PHT','PHM')")) {
+    final d = (p['designation'] as String).toLowerCase().split(RegExp(r'[\s(]')).first;
+    if (d.length >= 4 && mots.contains(d)) return p['designation'] as String;
+  }
+  return null;
+}
+
 class _Ligne {
   final String code;
   final bool service;
@@ -98,7 +109,7 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
     final jour = dateIso(b.maintenant);
     final q = _filtre.toLowerCase();
     final produits = [
-      for (final p in b.lignes("SELECT * FROM produits WHERE actif=1 AND stock IN ('PHT','PHM') AND (prix_vente>0 OR prix_gros>0) ORDER BY stock DESC, designation"))
+      for (final p in b.lignes("SELECT * FROM produits WHERE actif=1 AND (stock='PHT' OR (stock='PHM' AND (prix_vente>0 OR prix_gros>0))) ORDER BY stock DESC, designation"))
         if ((p['designation'] as String).toLowerCase().contains(q)) p
     ];
     final services = [
@@ -149,6 +160,10 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
                 () {
                   final dispo = Stocks.quantite(b, p['code'] as String);
                   final c = (p['contenance'] as int?) ?? 1;
+                  if ((p['prix_vente'] as int) <= 0 && (p['prix_gros'] as int? ?? 0) <= 0) {
+                    return tuile('${p['designation']} ${p['dosage']}'.trim(), 'Prix à fixer · stock ${Stocks.enBoites(p, dispo)}', () => _fixerPrix(context, p),
+                        alerte: true);
+                  }
                   return tuile('${p['designation']} ${p['dosage']}'.trim(),
                       '${fcfa(p['prix_vente'] as int)} le ${p['unite']}${c > 1 && (p['prix_gros'] as int) > 0 ? ' · ${fcfa(p['prix_gros'] as int)} la ${p['unite_gros']}' : ''} · stock ${Stocks.enBoites(p, dispo)}',
                       () => _ajouter(p['code'] as String, false, '${p['designation']} ${p['dosage']}'.trim(), p['prix_vente'] as int, produit: p),
@@ -166,7 +181,10 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final a in services)
-              tuile(a['libelle'] as String, '${a['service']} · ${fcfa(prixActe(a['code'] as String))}',
+              tuile(a['libelle'] as String,
+                  _doublonProduit(b, a['libelle'] as String) != null
+                      ? 'Attention : vendu comme service, le stock ne diminue pas. Vendez plutôt le produit « ${_doublonProduit(b, a['libelle'] as String)} ».'
+                      : '${a['service']} · ${fcfa(prixActe(a['code'] as String))}',
                   () => _ajouter(a['code'] as String, true, a['libelle'] as String, prixActe(a['code'] as String))),
           ]),
           const SizedBox(height: 18),
@@ -270,6 +288,29 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
         ),
       ),
     ]);
+  }
+
+  void _fixerPrix(BuildContext context, Map<String, Object?> p) {
+    final s = Etat.lire(context).session!;
+    formulaire(context, 'Prix de vente : ${p['designation']}', [
+      Champ('prix', 'Prix par ${p['unite']} (FCFA)', nombre: true),
+    ], (c, v) => reussir(
+        c,
+        () => p['remede'] == 1
+            ? Stocks.prixLitre(s, p['code'] as String, int.tryParse(v['prix']!) ?? 0)
+            : Stocks.enregistrerProduit(s,
+                code: p['code'] as String,
+                designation: p['designation'] as String,
+                stock: p['stock'] as String,
+                forme: p['forme'] as String,
+                dosage: p['dosage'] as String,
+                unite: p['unite'] as String,
+                prixVente: int.tryParse(v['prix']!) ?? 0,
+                stockMinimum: p['stock_minimum'] as int,
+                producteur: p['producteur'] as String,
+                origine: p['origine'] as String,
+                preparation: p['preparation'] as String),
+        succes: 'Prix enregistré : touchez de nouveau le produit pour le vendre.'));
   }
 
   Widget _confirmation(BuildContext context) => PageContenu(largeurMax: 520, enfants: [
@@ -534,6 +575,10 @@ class _Produits extends StatelessWidget {
         return x.isEmpty ? 'SERV' : x.substring(0, x.length < n ? x.length : n);
       }
 
+      final doublon = _doublonProduit(b, v['libelle']!);
+      if (doublon != null) {
+        throw RegleMetier('« $doublon » est un produit en stock : vendez-le comme produit (son prix se fixe ci-dessus), sinon le stock ne diminue pas.');
+      }
       var activite = v['activite']!;
       if (activite == '_nouveau') {
         final nom = v['nouveau']!.trim();

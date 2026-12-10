@@ -280,7 +280,7 @@ void main() {
     final env = Environnement(debut: DateTime(2026, 11, 30, 10));
     final c = env.sessionCentrale('comptable');
     final b = env.central;
-    expect(Kiosques.liste(b).length, 2);
+    expect(Kiosques.liste(b).length, 3);
     Kiosques.renommer(c, 'KIOSQ1', 'Kiosque de l’entrée');
     Kiosques.remettre(c, kiosque: 'KIOSQ1', montant: 50000, remisPar: 'Comptable', recuPar: 'Mme Ada');
     Kiosques.acheter(c, kiosque: 'KIOSQ1', montant: 32000, motif: 'Vivres et boisson');
@@ -292,7 +292,7 @@ void main() {
     expect(x['resultat'], 13000);
     expect(x['en_main'], 18000);
     expect(Tresorerie.solde(b, 'CS-CAISSE'), -50000 + 45000);
-    expect(EtatsVentes.kiosques(b, const Periode('2026-11-01', '2026-11-30')).sections.length, 3);
+    expect(EtatsVentes.kiosques(b, const Periode('2026-11-01', '2026-11-30')).sections.length, 4);
     // Corrections : nom du patient, date d'entrée en désintoxication.
     final p = Patients.creer(c, nom: 'NGOO').d<String>('id');
     Patients.modifier(c, p, {'nom': 'NGO'});
@@ -336,5 +336,22 @@ void main() {
     expect(ligne[1], '7 plaquettes');
     expect(ligne[4], 7 * 300);
     expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
+
+  test('service de glace : crème confiée, versements partiels, reste à verser ; suppression d’un OK', () {
+    final env = Environnement(debut: DateTime(2026, 12, 10, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    expect(Kiosques.liste(b).any((k) => k['code'] == 'KIOSQG'), isTrue);
+    Kiosques.confier(c, kiosque: 'KIOSQG', designation: 'Crème glacée', quantite: 1, prixUnitaire: 12000);
+    Kiosques.verser(c, kiosque: 'KIOSQG', montant: 6000, periode: 'Ventes du jour');
+    expect(Kiosques.aVerser(b, 'KIOSQG')['reste'], 6000);
+    env.horloge.avancer(jours: 1);
+    Kiosques.verser(c, kiosque: 'KIOSQG', montant: 6000, periode: 'Complément');
+    expect(Kiosques.aVerser(b, 'KIOSQG')['reste'], 0);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 12000);
+    final ok = Accords.noter(c, beneficiaire: 'X', categorie: 'externe', nature: 'gratuit', motif: 'Erreur');
+    Operations.annuler(c, ok.uuid, 'Saisi par erreur');
+    expect(Accords.duJour(b, '2026-12-11'), isEmpty);
   });
 }
