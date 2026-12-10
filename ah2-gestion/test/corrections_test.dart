@@ -354,4 +354,32 @@ void main() {
     Operations.annuler(c, ok.uuid, 'Saisi par erreur');
     expect(Accords.duJour(b, '2026-12-11'), isEmpty);
   });
+
+  test('vente de miel avec un OK : le miel sort du stock au prix accordé, l’OK est noté', () {
+    final env = Environnement(debut: DateTime(2026, 12, 10, 9));
+    final c = env.sessionCentrale('comptable');
+    final b = env.central;
+    Stocks.enregistrerProduit(c, code: 'MIEL', designation: 'Miel (bouteille d’un litre)', stock: 'PHT', unite: 'bouteille', prixVente: 5000);
+    Stocks.entrer(c, stock: 'PHT', origine: 'initial', lignes: const [LigneStock('MIEL', 10, coutUnitaire: 2500)]);
+    // À moitié prix.
+    Ventes.vendre(c, articles: const [ArticleVente('MIEL', quantite: 2)], okNature: 'moitie', okMotif: 'Pasteur de passage', client: 'M. Eto');
+    expect(Stocks.quantite(b, 'MIEL'), 8);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 5000);
+    // Montant convenu avec un massage.
+    Ventes.vendre(c, articles: const [ArticleVente('MIEL', quantite: 1), ArticleVente('MASS-30', service: true)], okNature: 'montant', okMontant: 6000, okMotif: 'Famille');
+    expect(Stocks.quantite(b, 'MIEL'), 7);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 11000);
+    // Gratuit : sort du stock, aucun encaissement.
+    Ventes.vendre(c, articles: const [ArticleVente('MIEL', quantite: 1)], okNature: 'gratuit', okMotif: 'Indigent');
+    expect(Stocks.quantite(b, 'MIEL'), 6);
+    expect(Tresorerie.solde(b, 'CS-CAISSE'), 11000);
+    // Sans paiement préalable : à crédit sur le patient.
+    expect(() => Ventes.vendre(c, articles: const [ArticleVente('MIEL')], okNature: 'sans_paiement', okMotif: 'Paiera demain'), throwsA(isA<RegleMetier>()));
+    final p = Patients.creer(c, nom: 'DOIT').d<String>('id');
+    Ventes.vendre(c, articles: const [ArticleVente('MIEL')], okNature: 'sans_paiement', okMotif: 'Paiera demain', patient: p);
+    expect(Stocks.quantite(b, 'MIEL'), 5);
+    expect(Actes.creance(b, p), 5000);
+    expect(Accords.duJour(b, '2026-12-10').length, 4);
+    expect(Moteur.ecrituresDesequilibrees(b), isEmpty);
+  });
 }

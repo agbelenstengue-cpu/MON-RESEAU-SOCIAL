@@ -40,6 +40,7 @@ class Actes {
     String statut = 'realise',
     String? sejour,
     String? client,
+    bool accordResponsable = false,
   }) {
     final base = s.base;
     return base.transaction(() {
@@ -67,7 +68,7 @@ class Actes {
       if (mode == Modes.priseEnCharge && (organismePec == null || organismePec.trim().isEmpty)) {
         throw const RegleMetier("Indiquez l'organisme ou le programme qui prend en charge.");
       }
-      if (mode == Modes.gratuit && !motifsGratuite.contains(motifGratuite)) {
+      if (mode == Modes.gratuit && !accordResponsable && !motifsGratuite.contains(motifGratuite)) {
         throw RegleMetier('Motif de gratuité obligatoire : ${motifsGratuite.join(', ')}.');
       }
       Tresorerie.verifierReference(mode, reference);
@@ -86,7 +87,8 @@ class Actes {
         if (a.remise > 0) {
           s.exiger('remises', 'creer');
           final plafond = brut * base.paramInt('remise_plafond_pourcent') ~/ 100;
-          if (a.remise > plafond) {
+          // Un OK du responsable n'est pas limité par le plafond des remises.
+          if (!accordResponsable && a.remise > plafond) {
             throw RegleMetier('Remise supérieure au plafond autorisé (${base.paramInt('remise_plafond_pourcent')} %).');
           }
           if (motifRemise == null || motifRemise.trim().isEmpty) {

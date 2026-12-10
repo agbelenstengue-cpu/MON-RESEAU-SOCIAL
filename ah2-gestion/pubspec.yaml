@@ -1,7 +1,7 @@
 name: ah2_gestion
 description: "A new Flutter project."
 publish_to: 'none'
-version: 1.0.6+9
+version: 1.0.7+10
 
 environment:
   sdk: ^3.14.0

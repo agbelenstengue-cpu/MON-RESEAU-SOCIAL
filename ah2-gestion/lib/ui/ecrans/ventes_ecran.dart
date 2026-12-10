@@ -5,6 +5,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../modules/depenses/accords.dart';
 import '../../modules/parametrage/parametrage.dart';
 import '../../modules/stocks/stocks.dart';
 import '../../modules/tresorerie/tresorerie.dart';
@@ -85,6 +86,10 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
   String? _patient;
   String _mode = Modes.especes;
   String _filtre = '';
+  String? _ok; // nature de l'OK du responsable, null : vente normale
+  final _okMontant = TextEditingController();
+  final _okMotif = TextEditingController();
+  String _okCategorie = 'externe';
   List<Operation>? _faites;
 
   void _ajouter(String code, bool service, String libelle, int prix, {Map<String, Object?>? produit}) => setState(() {
@@ -125,7 +130,13 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
       }
     }
 
-    final total = _mode == Modes.gratuit ? 0 : _panier.fold<int>(0, (t, l) => t + l.prixUnitaire * l.quantite);
+    final normal = _panier.fold<int>(0, (t, l) => t + l.prixUnitaire * l.quantite);
+    final total = switch (_ok) {
+      'gratuit' => 0,
+      'moitie' => (normal / 2).round(),
+      'montant' => lireMontant(_okMontant),
+      _ => normal,
+    };
     final patient = _patient == null ? null : b.ligne('SELECT * FROM patients WHERE id=?', [_patient]);
     final etroit = MediaQuery.sizeOf(context).width < 600;
     Widget tuile(String titre, String detail, VoidCallback f, {bool alerte = false}) => SizedBox(
@@ -236,13 +247,46 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
               ),
             ]),
             const SizedBox(height: 12),
-            ChoixPastilles<String>(
-              options: [
-                for (final m in [Modes.especes, Modes.orange, Modes.mtn, Modes.virement, if (_patient != null) Modes.credit]) (m, Modes.libelles[m]!)
-              ],
-              valeur: _mode,
-              onChanged: (v) => setState(() => _mode = v),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _ok != null,
+              onChanged: (v) => setState(() => _ok = v ? 'moitie' : null),
+              title: const Text('Vente avec un OK du responsable'),
+              subtitle: const Text('Gratuite, à moitié, à un montant convenu ou sans paiement préalable : le produit sort quand même du stock.'),
             ),
+            if (_ok != null) ...[
+              ChoixPastilles<String>(
+                options: [for (final e in Accords.natures.entries) (e.key, e.value)],
+                valeur: _ok!,
+                onChanged: (v) => setState(() => _ok = v),
+              ),
+              const SizedBox(height: 8),
+              ChoixPastilles<String>(
+                options: const [('externe', 'Patient externe'), ('interne', 'Patient interne')],
+                valeur: _okCategorie,
+                onChanged: (v) => setState(() => _okCategorie = v),
+              ),
+              if (_ok == 'montant') ...[
+                const SizedBox(height: 8),
+                ChampMontant(controleur: _okMontant, libelle: 'Montant convenu pour l’ensemble (FCFA)', onChanged: (_) => setState(() {})),
+              ],
+              if (_ok == 'sans_paiement' && _patient == null)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('Choisissez le patient enregistré (bouton ci-dessus) : ce qu’il doit sera suivi.', style: TextStyle(color: Couleurs.stable)),
+                ),
+              const SizedBox(height: 8),
+              TextField(controller: _okMotif, decoration: const InputDecoration(labelText: 'Motif de l’OK (obligatoire)')),
+              const SizedBox(height: 8),
+            ],
+            if (_ok != 'gratuit' && _ok != 'sans_paiement')
+              ChoixPastilles<String>(
+                options: [
+                  for (final m in [Modes.especes, Modes.orange, Modes.mtn, Modes.virement, if (_patient != null) Modes.credit]) (m, Modes.libelles[m]!)
+                ],
+                valeur: _mode,
+                onChanged: (v) => setState(() => _mode = v),
+              ),
             if (_mode != Modes.especes && _mode != Modes.credit) ...[
               const SizedBox(height: 8),
               TextField(controller: _reference, decoration: const InputDecoration(labelText: 'Référence de la transaction')),
@@ -275,12 +319,16 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
                                   mode: _mode,
                                   reference: _reference.text.trim().isEmpty ? null : _reference.text.trim(),
                                   patient: _patient,
-                                  client: _client.text),
-                              succes: 'Vente enregistrée.');
+                                  client: _client.text,
+                                  okNature: _ok,
+                                  okMontant: lireMontant(_okMontant),
+                                  okMotif: _okMotif.text,
+                                  okCategorie: _okCategorie),
+                              succes: _ok == null ? 'Vente enregistrée.' : 'Vente enregistrée avec l’OK (noté dans le cahier des OK).');
                           if (ops != null) setState(() => _faites = ops);
                         },
                   icon: const Icon(Icons.check),
-                  label: Text(_mode == Modes.credit ? 'Enregistrer (à crédit)' : 'Encaisser'),
+                  label: Text(_ok == 'gratuit' || _ok == 'sans_paiement' || _mode == Modes.credit ? 'Enregistrer' : 'Encaisser'),
                 ),
               ],
             ),
@@ -335,6 +383,9 @@ class _NouvelleVenteState extends State<_NouvelleVente> {
         FilledButton(
           onPressed: () => setState(() {
             _faites = null;
+            _ok = null;
+            _okMontant.clear();
+            _okMotif.clear();
             _panier.clear();
             _client.clear();
             _reference.clear();
