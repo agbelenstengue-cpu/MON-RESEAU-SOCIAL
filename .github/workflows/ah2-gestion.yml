@@ -1,5 +1,6 @@
-# AH2 Gestion : tests, puis fabrication de l'installateur Windows et de
-# l'APK Android, publiés dans les « Releases » du dépôt.
+# AH2 Gestion : tests et fabrication de l'installateur Windows en parallèle,
+# publiés dans les « Releases » du dépôt. L'APK Android n'est fabriqué que sur
+# demande (lancement manuel du workflow avec l'option « android »).
 name: AH2 Gestion
 
 on:
@@ -8,6 +9,11 @@ on:
       - 'ah2-gestion/**'
       - '.github/workflows/ah2-gestion.yml'
   workflow_dispatch:
+    inputs:
+      android:
+        description: 'Fabriquer aussi l’APK Android'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,7 +39,6 @@ jobs:
       - run: flutter test
 
   windows:
-    needs: tests
     runs-on: windows-latest
     defaults:
       run:
@@ -64,6 +69,7 @@ jobs:
           path: ah2-gestion/build/installateur/*.exe
 
   android:
+    if: github.event_name == 'workflow_dispatch' && inputs.android
     needs: tests
     runs-on: ubuntu-latest
     defaults:
@@ -106,7 +112,8 @@ jobs:
           path: ah2-gestion/build/sortie/*.apk
 
   publication:
-    needs: [windows, android]
+    needs: [tests, windows, android]
+    if: always() && needs.tests.result == 'success' && needs.windows.result == 'success' && needs.android.result != 'failure'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -138,7 +145,6 @@ jobs:
               « Informations complémentaires », puis « Exécuter quand même ».
 
             ### Téléphones (Android 8 ou plus récent)
-            - `AH2-Gestion-${{ steps.version.outputs.version }}.apk` : copiez-le sur le téléphone, ouvrez-le et
-              autorisez l'installation depuis cette source.
+            - L'APK n'est joint que lorsqu'il est demandé (fabrication manuelle avec l'option « android »).
 
             Installation pas à pas : `ah2-gestion/docs/guide-installation.md`.
